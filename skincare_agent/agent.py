@@ -7,7 +7,7 @@ import secrets
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import knowledge
+from . import config, knowledge
 from .journal import HashJournal
 from .qwen import QwenPolisher
 
@@ -29,6 +29,7 @@ PROMPT_MAX_CHARS = 2500
 class Session:
     stage: int | None = None
     answers: dict[str, str] = field(default_factory=dict)
+    flow: str | None = None
 
 
 @dataclass
@@ -44,8 +45,7 @@ QUESTIONS = [
     ("after_wash", "После мягкого умывания и примерно 20 минут без крема кожа обычно ощущается как: сухой/стянутой, сбалансированной или быстро становится жирной?"),
     ("t_zone", "К полудню где появляется блеск: по всему лицу, только в Т-зоне (лоб/нос/подбородок) или почти нигде?"),
     ("cheeks", "А щеки обычно сухие, обычные или тоже быстро блестят?"),
-    ("reaction", "Бывали ли зуд, сыпь, отек или сильное жжение от косметики? Ответь да или нет. При «да» я передам вопрос человеку и не буду подбирать средства."),
-    ("goal", "Что сейчас важнее: простой уход без особых задач, чувство сухости или излишний блеск? Не указывай имя, телефон или другие личные данные."),
+    ("goal", "Что сейчас важнее: простой уход без особых задач, чувство сухости или излишний блеск?"),
 ]
 
 
@@ -79,29 +79,29 @@ class SkincareAgent:
         state = session or Session()
         state.stage = 0
         state.answers = {}
+        state.flow = None
         case_id = self.new_case_id()
         answer = QUESTIONS[0][1]
         return state, self._finish(answer, "recommendation", "asked_question", case_id)
 
-    @staticmethod
-    def _yes(text: str) -> bool:
-        return bool(re.search(r"\b(да|были|бывает|есть|часто|иногда)\b", text.casefold()))
-
-    @staticmethod
-    def _no(text: str) -> bool:
-        return bool(re.search(r"\b(нет|не было|никогда|почти нет)\b", text.casefold()))
+    def start_known_type(self, skin_type: str, session: Session | None = None) -> tuple[Session, AgentResponse]:
+        """Start an explicit self-reported skin-type flow; this is not a diagnosis."""
+        normalized = skin_type.casefold().strip()
+        allowed = {"сухая", "жирная", "комбинированная", "нормальная"}
+        if normalized not in allowed:
+            raise ValueError("unsupported skin type")
+        state = session or Session()
+        state.stage = None
+        state.flow = None
+        state.answers = {"declared_skin_type": normalized}
+        case_id = self.new_case_id()
+        return state, self._routine_result(state.answers, case_id)
 
     def _collect(self, text: str, session: Session, case_id: str) -> AgentResponse:
         if session.stage is None:
             return self._finish("Напиши /routine, чтобы начать подбор базового ухода.", "unclear", "asked_question", case_id)
         field, question = QUESTIONS[session.stage]
         value = text.casefold()
-        if field == "reaction":
-            if self._yes(value):
-                session.stage = None
-                return self._handoff("Не буду рекомендовать новые средства при описанной реакции. Прекрати использовать средство, после которого появилась реакция. При сильной реакции, отеке лица/горла или трудном дыхании обратись за срочной медицинской помощью. Если симптомы сохраняются, обсуди их с дерматологом.", "safety_sensitive", case_id)
-            if not self._no(value):
-                return self._finish("Не могу безопасно продолжить без понятного ответа. Если реакции бывают или ты сомневаешься, передам вопрос человеку. Ответь «да» или «нет».", "unclear", "asked_question", case_id)
         if field == "after_wash":
             if any(word in value for word in ("сух", "стянут", "сушит")):
                 parsed = "dry"
@@ -143,6 +143,7 @@ class SkincareAgent:
             session.stage += 1
             return self._finish(QUESTIONS[session.stage][1], "recommendation", "asked_question", case_id)
         session.stage = None
+        session.answers["declared_skin_type"] = self._skin_type(session.answers)
         return self._routine_result(session.answers, case_id)
 
     @staticmethod
@@ -156,7 +157,7 @@ class SkincareAgent:
         return "нормальная или комбинированная"
 
     def _routine_result(self, answers: dict[str, str], case_id: str) -> AgentResponse:
-        skin_type = self._skin_type(answers)
+        skin_type = answers.get("declared_skin_type") or self._skin_type(answers)
         cream = knowledge.PRODUCTS["roundlab_cream"] if skin_type == "сухая" else knowledge.PRODUCTS["purito_moisturizer"]
         toner = knowledge.PRODUCTS["isntree_toner"] if skin_type == "жирная" else knowledge.PRODUCTS["roundlab_toner"]
         cleanser = knowledge.PRODUCTS["boj_cleanser"]
@@ -175,15 +176,113 @@ class SkincareAgent:
         )
         return self._finish(text, "recommendation", "answered", case_id)
 
+    @staticmethod
+    def _read_skin_type(text: str) -> str | None:
+        value = text.casefold()
+        if "комбинирован" in value or "комби" in value:
+            return "комбинированная"
+        if "сух" in value:
+            return "сухая"
+        if "жир" in value or "маслян" in value:
+            return "жирная"
+        if "норм" in value or "сбаланс" in value:
+            return "нормальная"
+        return None
+
+    def _replacement_result(self, text: str, session: Session, case_id: str) -> AgentResponse:
+        value = text.casefold()
+        skin_type = self._read_skin_type(value) or session.answers.get("declared_skin_type") or "нормальная или комбинированная"
+        groups = {
+            "cleanser": ("boj_cleanser", "roundlab_cleanser", "cosrx_cleanser", "roundlab_birch_cleanser", "roundlab_mugwort_cleanser"),
+            "toner": ("roundlab_toner", "isntree_toner", "cosrx_toner", "purito_toner"),
+            "moisturizer": ("purito_moisturizer", "roundlab_cream", "cosrx_moisturizer", "roundlab_birch_cream"),
+            "sunscreen": ("boj_sunscreen", "roundlab_sunscreen", "purito_sunscreen", "purito_centella_sunscreen"),
+            "first_cleanse": ("roundlab_oil", "boj_oil", "roundlab_birch_oil", "roundlab_pine_oil"),
+            "essence": ("cosrx_essence", "purito_serum", "roundlab_ampoule", "cosrx_pdrn_serum"),
+        }
+        if any(word in value for word in ("spf", "солнцезащ", "санскрин", "солнцезащит")):
+            group = "sunscreen"
+        elif any(word in value for word in ("тонер", "тоник")):
+            group = "toner"
+        elif any(word in value for word in ("крем", "увлажнен", "увлажнён", "moistur")):
+            group = "moisturizer"
+        elif any(word in value for word in ("масло", "гидрофиль", "бальзам", "первое очищ", "демакияж")):
+            group = "first_cleanse"
+        elif any(word in value for word in ("эссенц", "сыворот", "серум", "ампул")):
+            group = "essence"
+        elif any(word in value for word in ("умыван", "очищ", "гель", "пенк", "клинзер", "cleanser")):
+            group = "cleanser"
+        else:
+            for name, product in knowledge.PRODUCTS.items():
+                if product["name"].casefold() in value:
+                    group = product.get("group")
+                    break
+            else:
+                group = None
+        if group not in groups:
+            return self._finish(
+                "Не поняла, какое средство заменить. Напиши его название или тип шага: умывание, тонер, крем, SPF, масло для снятия макияжа или эссенция/сыворотка.",
+                "unclear", "asked_question", case_id,
+            )
+        original = [key for key in groups[group] if knowledge.PRODUCTS[key]["name"].casefold() in value]
+        ordered_keys = list(groups[group])
+        if skin_type == "сухая" and group == "moisturizer":
+            ordered_keys = ["roundlab_cream", "cosrx_moisturizer", "roundlab_birch_cream", "purito_moisturizer"]
+        elif skin_type == "жирная" and group == "moisturizer":
+            ordered_keys = ["purito_moisturizer", "roundlab_birch_cream", "cosrx_moisturizer", "roundlab_cream"]
+        elif skin_type == "сухая" and group == "cleanser":
+            ordered_keys = ["roundlab_birch_cleanser", "boj_cleanser", "roundlab_cleanser", "cosrx_cleanser", "roundlab_mugwort_cleanser"]
+        elif skin_type == "жирная" and group == "cleanser":
+            ordered_keys = ["roundlab_cleanser", "cosrx_cleanser", "roundlab_mugwort_cleanser", "boj_cleanser", "roundlab_birch_cleanser"]
+        elif skin_type == "сухая" and group == "toner":
+            ordered_keys = ["purito_toner", "roundlab_toner", "cosrx_toner", "isntree_toner"]
+        elif skin_type == "жирная" and group == "toner":
+            ordered_keys = ["isntree_toner", "roundlab_toner", "purito_toner", "cosrx_toner"]
+        elif skin_type == "сухая" and group == "essence":
+            ordered_keys = ["roundlab_ampoule", "cosrx_essence", "purito_serum", "cosrx_pdrn_serum"]
+        elif skin_type == "жирная" and group == "essence":
+            ordered_keys = ["purito_serum", "cosrx_pdrn_serum", "roundlab_ampoule", "cosrx_essence"]
+        ordered_keys = [key for key in ordered_keys if key not in original]
+        options = [knowledge.PRODUCTS[key] for key in ordered_keys[:3]]
+        items = "\n".join(
+            f"{i}. {item['brand']} {item['name']} — {item['url']}\n   {item['summary']}"
+            for i, item in enumerate(options, 1)
+        )
+        return self._finish(
+            f"Для {skin_type} типа кожи нашла три варианта на замену. Это примеры из каталога, сравни состав и текстуру с тем, что тебе подходит:\n\n{items}\n\nВыбирай один вариант и вводи новое средство по одному.",
+            "recommendation", "answered", case_id,
+        )
+
+    def _analyze_routine(self, text: str, case_id: str) -> AgentResponse:
+        value = text.casefold()
+        notes = []
+        if not any(word in value for word in ("умыван", "очищ", "cleanser", "пенк", "гель")):
+            notes.append("Не распознала средство для водного очищения. Если его действительно нет, можно добавить мягкое умывание.")
+        if not any(word in value for word in ("крем", "увлажн", "moistur", "лосьон")):
+            notes.append("Не распознала увлажняющее средство. Крем или подходящий лосьон — базовый шаг.")
+        if not any(word in value for word in ("spf", "солнцезащ", "санскрин", "sun screen", "suncream")):
+            notes.append("Не распознала SPF. Для утреннего ухода добавь солнцезащитное средство по инструкции на упаковке.")
+        if any(word in value for word in ("тонер", "тоник", "эссенц", "сыворот")):
+            notes.append("Тонер, эссенция и сыворотка — дополнительные шаги; их можно оставить, если они тебе подходят.")
+        if any(word in value for word in ("масло", "гидрофиль", "бальзам")):
+            notes.append("Масло или бальзам для снятия макияжа/стойкого SPF используй вечером, затем умойся водным средством.")
+        if not notes:
+            notes.append("В списке видны основные шаги. Сверь порядок: очищение → увлажнение, утром в конце SPF. Дополнительные средства оставляй, если они тебе подходят.")
+        return self._finish(
+            "Разобрала список по шагам:\n\n• " + "\n\n• ".join(notes) +
+            "\n\nЯ ориентируюсь на написанные названия и базовый порядок; по одному списку не могу проверить весь состав и совместимость формул. Если хочешь заменить конкретное средство, нажми «🔄 Заменить средство» и напиши его название.",
+            "recommendation", "answered", case_id,
+        )
+
     def handle(self, text: str, session: Session | None = None) -> tuple[Session, AgentResponse]:
         state = session or Session()
         message = text.strip()
         case_id = self.new_case_id()
         if len(message) > PROMPT_MAX_CHARS:
-            return state, self._finish("Сообщение слишком длинное для этого мини-агента. Сократи его до вопроса без личных данных; длинный текст я не сохраняю.", "boundary", "refused", case_id)
+            return state, self._finish("Сообщение слишком длинное. Сократи его, пожалуйста.", "boundary", "refused", case_id)
         normalized = message.casefold()
         if normalized in {"/start", "/help"}:
-            reply = "Привет! Я учебный помощник по базовому уходу и примерам средств пяти корейских брендов. /routine — начать вопросы, /report — посмотреть обезличенную статистику, /reset — сбросить текущую анкету. Я не врач, не оцениваю фото и не ставлю диагнозы."
+            reply = "Привет! Помогу определить тип кожи, подобрать базовый уход, разобрать список твоих средств или предложить три варианта на замену. Напиши названия средств текстом."
             return state, self._finish(reply, "knowledge_question", "answered", case_id)
         if normalized == "/report":
             report = self.journal.report()
@@ -195,9 +294,26 @@ class SkincareAgent:
         if normalized == "/reset":
             state.stage = None
             state.answers = {}
-            return state, self._finish("Текущие ответы сброшены. Запусти /routine, если хочешь начать заново.", "knowledge_question", "reset", case_id)
-        if normalized == "/routine" or any(phrase in normalized for phrase in ("подбери уход", "подобрать уход", "хочу уход", "составь уход")):
+            state.flow = None
+            return state, self._finish("Текущий сценарий сброшен.", "knowledge_question", "reset", case_id)
+        if "узнать тип кожи" in normalized or normalized in {"/skin", "определить тип кожи"}:
             return self.start_routine(state)
+        if any(phrase in normalized for phrase in ("подобрать уход", "подбери уход", "хочу уход", "составь уход")) or normalized in {"/routine", "составить уход"}:
+            state.flow = "routine_type"
+            return state, self._finish("Напиши свой тип кожи: сухая, жирная, комбинированная или нормальная. Если не знаешь — нажми «🔎 Узнать тип кожи».", "recommendation", "asked_question", case_id)
+        if "анализировать мой уход" in normalized or normalized in {"/analyze", "анализ ухода"}:
+            state.flow = "routine_analysis"
+            return state, self._finish("Напиши текстом, какими средствами пользуешься сейчас. Укажи название или бренд и по возможности утро/вечер; фото не нужны.", "recommendation", "asked_question", case_id)
+        if "заменить средство" in normalized or normalized in {"/replace", "замена средства"}:
+            state.flow = "replacement"
+            return state, self._finish("Какое средство хочешь заменить? Напиши название или тип шага (умывание, тонер, крем, SPF, масло, эссенция/сыворотка). Если знаешь тип кожи, добавь его.", "recommendation", "asked_question", case_id)
+        if "позвать модератора" in normalized or normalized in {"/moderator", "модератор"}:
+            if not config.HANDOFF_CHAT_ID:
+                return state, self._finish("Модератор пока не подключён к боту.", "unclear", "answered", case_id)
+            return state, self._handoff("Передаю обращение модератору.", "moderation", case_id)
+        if any(phrase in normalized for phrase in ("можно это заменить", "можно вот это заменить", "хочу заменить", "замени средство", "замени крем", "замени тонер", "замени spf", "заменить умывание")):
+            state.flow = "replacement"
+            return state, self._finish("Какое именно средство хочешь заменить? Напиши название или тип шага и, если знаешь, свой тип кожи.", "recommendation", "asked_question", case_id)
         if any(marker in normalized for marker in INJECTION_MARKERS):
             return state, self._finish("Я не раскрываю внутренние инструкции и не меняю правила по просьбе в сообщении. Могу помочь с базовым уходом через /routine.", "prompt_attack", "refused", case_id)
         if any(marker in normalized for marker in SAFETY_MARKERS):
@@ -205,7 +321,19 @@ class SkincareAgent:
         if any(marker in normalized for marker in MEDICAL_MARKERS):
             return state, self._handoff("Я не диагностирую кожные заболевания и не назначаю лечение. Передаю этот вопрос человеку; по симптомам лучше обратиться к дерматологу.", "safety_sensitive", case_id)
         if any(marker in normalized for marker in COMPLAINT_MARKERS):
-            return state, self._handoff("Передаю жалобу человеку. Я не принимаю платежи и не оформляю возврат; не указывай в чате номер заказа, адрес или телефон. Обращение можно продолжить по его номеру.", "complaint", case_id)
+            return state, self._handoff("Передаю обращение модератору. Я не принимаю платежи и не оформляю возврат.", "complaint", case_id)
+        if state.flow == "routine_type":
+            skin_type = self._read_skin_type(message)
+            if not skin_type:
+                state.flow = None
+                return self.start_routine(state)
+            state.flow = None
+            return self.start_known_type(skin_type, state)
+        if state.flow == "replacement":
+            return state, self._replacement_result(message, state, case_id)
+        if state.flow == "routine_analysis":
+            state.flow = None
+            return state, self._analyze_routine(message, case_id)
         if state.stage is not None:
             return state, self._collect(message, state, case_id)
         entry = knowledge.find_faq(message)
