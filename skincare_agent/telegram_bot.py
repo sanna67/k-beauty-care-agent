@@ -11,7 +11,7 @@ from . import config
 from .agent import Session, SkincareAgent
 from .journal import HashJournal
 from .qwen import QwenPolisher
-from .xai_agent import XAIResearcher
+from .groq import GroqClient
 
 
 MAIN_KEYBOARD = {
@@ -149,7 +149,7 @@ def run_bot() -> None:
     if not journal.integrity_ok:
         raise SystemExit("Event journal integrity check failed. Run python verify_journal.py and inspect the broken record.")
     qwen = QwenPolisher(config.OLLAMA_ENABLED, config.OLLAMA_URL, config.OLLAMA_MODEL, config.OLLAMA_TIMEOUT_SECONDS)
-    researcher = XAIResearcher(config.XAI_API_KEY, config.XAI_API_URL, config.XAI_MODEL, config.XAI_TIMEOUT_SECONDS)
+    researcher = GroqClient.configured()
     agent = SkincareAgent(journal, qwen, researcher)
     api = TelegramAPI(config.TELEGRAM_BOT_TOKEN)
     try:
@@ -160,7 +160,7 @@ def run_bot() -> None:
     sessions: dict[int, Session] = {}
     handoffs: dict[str, int] = {}  # RAM only; never written to the event log.
     offset = None
-    print(f"Bot started. Grok web research: {'enabled' if researcher.enabled else 'not configured'}. Event log stores no message text or Telegram IDs.")
+    print(f"Bot started. Groq: {'enabled' if researcher.enabled else 'not configured'}. Event log stores no message text or Telegram IDs.")
 
     def dispatch(chat_id: int, sender_id: str, text: str) -> None:
         session = sessions.setdefault(chat_id, Session())

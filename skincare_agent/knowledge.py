@@ -342,3 +342,14 @@ def find_faq(text: str) -> dict | None:
             return entry
     return None
 
+
+def is_care_question(text: str) -> bool:
+    """Keep unknown commands and unrelated conversations out of the external API."""
+    value = text.casefold()
+    return not value.startswith("/") and any(word in value for word in (
+        "кож", "уход", "умыва", "крем", "тонер", "тоник", "пилинг", "лиц",
+        "сыворот", "эссенц", "маск", "косметик", "макияж", "мицелляр",
+        "очищени", "санскрин", "увлажн", "ретин", "кислот", "ниацинамид",
+        "церамид", "пептид", "центелл", "муцин", "витамин с", "витамин c",
+        "aha", "bha", "serum", "cleanser", "moisturizer", "cosrx", "isntree",
+    ))

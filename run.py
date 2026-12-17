@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 
 from skincare_agent import config
+from skincare_agent.groq import GroqClient
 from skincare_agent.agent import Session, SkincareAgent
 from skincare_agent.journal import HashJournal
 from skincare_agent.qwen import QwenPolisher
@@ -18,7 +19,7 @@ def run_demo() -> None:
     if not journal.integrity_ok:
         raise SystemExit("Event journal integrity check failed; run python verify_journal.py first.")
     qwen = QwenPolisher(config.OLLAMA_ENABLED, config.OLLAMA_URL, config.OLLAMA_MODEL, config.OLLAMA_TIMEOUT_SECONDS)
-    agent = SkincareAgent(journal, qwen)
+    agent = SkincareAgent(journal, qwen, GroqClient.configured())
     session = Session()
     print("Демо. Введите /routine, /report или :quit. Переписка не сохраняется в журнал.")
     while True:

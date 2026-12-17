@@ -35,13 +35,6 @@ try:
 except ValueError:
     OLLAMA_TIMEOUT_SECONDS = 7.0
 
-# Optional Grok vision + web search. The Telegram token is not an AI API key.
-XAI_API_KEY = os.getenv("XAI_API_KEY", "").strip()
-XAI_API_URL = os.getenv("XAI_API_URL", "https://api.x.ai/v1/responses").strip()
-XAI_MODEL = os.getenv("XAI_MODEL", "grok-4.7").strip()
-XAI_TIMEOUT_SECONDS = 45.0
-
-
 # Groq chat completions. Never send credentials to a configurable host.
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
