@@ -60,23 +60,29 @@ def parse_list(text: str) -> list[Item]:
 def render(items: list[Item]) -> str:
     roles = {item.role for item in items}
     lines = ["📋 Средства и их роль"]
-    for item in items:
+    for number, item in enumerate(items, start=1):
         source = f" ({item.source})" if item.source else ""
-        lines.append(f"• {item.name} — {ROLES[item.role]}{source}")
+        lines.append(f"{number}. {item.name} — {ROLES[item.role]}{source}")
     missing = [ROLES[role] for role in BASE if role not in roles]
     lines.append("\nБаза • " + ("В списке не видно таких шагов — " + ", ".join(missing)
                               if missing else "Все три шага есть в списке."))
-    steps = ["умывание"]
+    def step(role: str, label: str) -> str:
+        matches = [f"№{n}" for n, item in enumerate(items, 1) if item.role == role]
+        if matches:
+            return f"{label} ({' или '.join(matches)})"
+        return label + (" (добавить)" if role in BASE else "")
+
+    steps = [step("cleanser", "умывание")]
     if "toner" in roles:
-        steps.append("тонер")
+        steps.append(step("toner", "тонер"))
     if "essence" in roles:
-        steps.append("сыворотка или эссенция")
-    steps.append("увлажняющий крем")
-    evening = ["снять макияж или стойкий SPF при необходимости", *steps]
-    lines.extend(["\n☀️ Утро • " + " → ".join([*steps, "SPF"]),
+        steps.append(step("essence", "сыворотка или эссенция"))
+    steps.append(step("moisturizer", "увлажняющий крем"))
+    evening = [step("first_cleanse", "снять макияж или стойкий SPF при необходимости"), *steps]
+    lines.extend(["\n☀️ Утро • " + " → ".join([*steps, step("sunscreen", "SPF")]),
                   "🌙 Вечер • " + " → ".join(evening)])
     if "active" in roles:
-        lines.append("\nАктивы • Вводи по одному. Для начала разделяй ретиноиды, "
+        lines.append("\nАктивы • " + step("active", "Вводи по одному") + ". Для начала разделяй ретиноиды, "
                      "отшелушивающие кислоты и витамин C по разным дням. "
                      "Ретинол обычно используют вечером. Уточни схему на этикетке.")
     else:
