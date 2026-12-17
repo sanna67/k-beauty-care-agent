@@ -14,3 +14,7 @@
 - Ollama, Qwen3 model and local API example: https://ollama.com/library/qwen3
 - Telegram Bot API setup via @BotFather: https://core.telegram.org/bots/features
 
+
+- [Groq — Vision](https://console.groq.com/docs/vision)
+- [Groq — Browser Search](https://console.groq.com/docs/tool-use/built-in-tools/browser-search)
+- [Telegram — getFile](https://core.telegram.org/bots/api#getfile)
