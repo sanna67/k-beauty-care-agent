@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from http.client import HTTPException
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -44,6 +45,6 @@ class QwenPolisher:
             if URL_PATTERN.findall(answer) != URL_PATTERN.findall(draft):
                 return None
             return answer
-        except (URLError, TimeoutError, OSError, ValueError, KeyError, TypeError):
+        except (HTTPException, AttributeError, RecursionError, URLError, TimeoutError, OSError, ValueError, KeyError, TypeError):
             return None
 

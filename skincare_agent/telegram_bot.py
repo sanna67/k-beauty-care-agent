@@ -226,7 +226,7 @@ def run_bot() -> None:
                     callback_message = callback.get("message", {})
                     callback_chat = callback_message.get("chat", {})
                     chat_id = callback_chat.get("id")
-                    if not chat_id:
+                    if not chat_id or callback_chat.get("type") != "private":
                         continue
                     api.call("answerCallbackQuery", {"callback_query_id": callback["id"]})
                     if callback.get("data") == "q_other":
@@ -248,7 +248,13 @@ def run_bot() -> None:
                                 MAIN_KEYBOARD,
                             )
                         continue
-                    callback_text = CALLBACK_TEXT.get(callback.get("data", ""))
+                    data = callback.get("data", "")
+                    session = sessions.setdefault(chat_id, Session())
+                    if data.startswith("q") and (session.stage is None or not data.startswith(f"q{session.stage + 1}_")):
+                        continue
+                    if data.startswith("skin_") and session.flow != "routine_type":
+                        continue
+                    callback_text = CALLBACK_TEXT.get(data)
                     if callback_text:
                         dispatch(chat_id, callback_text)
                     continue
@@ -259,7 +265,7 @@ def run_bot() -> None:
                 chat_id = chat.get("id")
                 sender_id = str(sender.get("id", ""))
                 text = message.get("text", "")
-                if not chat_id:
+                if not chat_id or chat.get("type") != "private":
                     continue
                 if text.strip().casefold() == "/myid":
                     api.send_user_message(
