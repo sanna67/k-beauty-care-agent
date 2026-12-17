@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import secrets
 from dataclasses import dataclass, field
-from typing import Any
+from collections.abc import Callable
 
 from . import analysis, config, knowledge
 from .journal import HashJournal
@@ -396,6 +396,33 @@ class SkincareAgent:
         state.flow = None
         return self._finish(note + "\n\n" + analysis.render(items), "analysis", action, case_id)
 
+    def handle_photo(self, load_image: Callable[[], bytes], caption: str, session: Session):
+        case_id = self.new_case_id()
+        blocked = self._guard(caption, case_id)
+        if blocked:
+            return Session(), blocked
+        if session.flow != "analysis" and caption.strip().casefold() != "/analyze":
+            return session, self._finish(
+                "Для разбора упаковок выбери /analyze. Можно прислать названия текстом.",
+                "analysis", "asked_question", case_id)
+        state = Session(flow="analysis")
+        retry = "Пришли названия средств текстом через запятую."
+        if not self.researcher or not self.researcher.vision_enabled:
+            return state, self._finish("Распознавание фото отключено. " + retry,
+                                       "analysis", "fallback", case_id)
+        try:
+            labels = self.researcher.read_labels(load_image())
+        except (GroqError, OSError, ValueError, RuntimeError, LookupError, TypeError):
+            return state, self._finish("Не удалось прочитать упаковки. " + retry,
+                                       "analysis", "fallback", case_id)
+        text = "\n".join(labels)
+        blocked = self._guard(text, case_id)
+        if blocked:
+            return Session(), blocked
+        result = self._analyze(text, state, case_id)
+        result.text = "📷 Проверь, верно ли прочитаны названия.\n" + result.text
+        return state, result
+
     def _guard(self, message: str, case_id: str) -> AgentResponse | None:
         normalized = " ".join(message.casefold().replace("ё", "е").split())
         if any(marker in normalized for marker in INJECTION_MARKERS):
@@ -450,6 +477,8 @@ class SkincareAgent:
             hint = knowledge.ANALYSIS_PROMPT
             if self.researcher and self.researcher.enabled:
                 hint += "\nНазвания передаются в Groq для разбора. Не отправляй личные данные."
+                if self.researcher.vision_enabled:
+                    hint += "\n📷 Можно отправить одно фото упаковок без лица. Фото тоже получит Groq."
             return state, self._finish(hint, "analysis", "asked_question", case_id)
         if state.flow == "analysis" and not normalized.startswith("/") and normalized not in knowledge.MENU_LABELS:
             return state, self._analyze(message, state, case_id)
