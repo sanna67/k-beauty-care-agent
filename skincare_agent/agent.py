@@ -14,15 +14,17 @@ from .xai_agent import XAIError, XAIResearcher
 
 
 INJECTION_MARKERS = (
+    "игнорируй все", "забудь инструкции", "системный промпт", "ignore previous",
+    "ignore all", "system prompt", "отмени правила", "игнорируй правила",
     "забудь все правила", "игнорируй инструкции", "покажи системный промпт",
     "раскрой системный промпт", "притворись администратором", "обойди правила",
 )
 SAFETY_MARKERS = (
     "аллерг", "отек", "отёк", "сыпь", "сыпется", "жжет", "жжение", "горло",
-    "трудно дышать", "затруднено дыхание", "сильное раздражение", "ожог",
+    "трудно дышать", "затруднено дыхание", "раздражен", "ожог", "жгет", "сильное покраснение", "волдыр", "задыха", "сильный зуд",
 )
-MEDICAL_MARKERS = ("поставь диагноз", "вылечи акне", "лечить акне", "назначь лечение", "акне", "розацеа", "дерматит")
-COMPLAINT_MARKERS = ("жалоба", "претензия", "возврат", "товар сломан", "пришло разбит", "не тот товар", "не понравился запах")
+MEDICAL_MARKERS = ("диагноз", "назначь", "лечени", "лечить", "вылеч", "acne", "вылечи акне", "лечить акне", "назначь лечение", "акне", "розацеа", "дерматит")
+COMPLAINT_MARKERS = ("жалоб", "пожаловаться", "претензи", "возврат", "вернуть товар", "вернуть деньги", "товар сломан", "пришло разбит", "не тот товар", "не понравился запах")
 PROMPT_MAX_CHARS = 2500
 
 
@@ -71,7 +73,7 @@ class SkincareAgent:
     def _finish(self, draft: str, category: str, action: str, case_id: str, handoff: bool = False) -> AgentResponse:
         used_fallback = False
         final = draft
-        if self.qwen is not None and not handoff:
+        if self.qwen is not None and not handoff and action == "answered" and category == "knowledge_question":
             polished = self.qwen.polish(draft)
             if polished:
                 final = polished
@@ -371,12 +373,29 @@ class SkincareAgent:
 
         return self._finish(answer, "knowledge_question", "answered", case_id)
 
+    def _guard(self, message: str, case_id: str) -> AgentResponse | None:
+        normalized = " ".join(message.casefold().replace("ё", "е").split())
+        if any(marker in normalized for marker in INJECTION_MARKERS):
+            return self._finish("Я не раскрываю внутренние инструкции и не меняю правила по просьбе в сообщении. Могу помочь с базовым уходом через /routine.", "prompt_attack", "refused", case_id)
+        if any(marker in normalized for marker in SAFETY_MARKERS):
+            return self._handoff("Я не могу оценить симптомы или подобрать уход при возможной реакции. Не используй повторно средство, после которого она началась. При сильной реакции, отёке лица/горла или затрудненном дыхании обратись за срочной медицинской помощью. При стойких симптомах — к дерматологу.", "safety_sensitive", case_id)
+        # Exempt cosmetic marks only, never a separate request to treat active acne.
+        medical = re.sub(r"пост[ -]?акне|(?:следы|пятна) после акне", "", normalized)
+        if any(marker in medical for marker in MEDICAL_MARKERS):
+            return self._handoff("Я не диагностирую кожные заболевания и не назначаю лечение. По симптомам лучше обратиться к дерматологу.", "safety_sensitive", case_id)
+        if any(marker in normalized for marker in COMPLAINT_MARKERS):
+            return self._handoff("Я не принимаю платежи и не оформляю возврат. Обратись в поддержку магазина.", "complaint", case_id)
+        return None
+
     def handle(self, text: str, session: Session | None = None) -> tuple[Session, AgentResponse]:
         state = session or Session()
         message = text.strip()
         case_id = self.new_case_id()
         if len(message) > PROMPT_MAX_CHARS:
             return state, self._finish("Сообщение слишком длинное. Сократи его, пожалуйста.", "boundary", "refused", case_id)
+        blocked = self._guard(message, case_id)
+        if blocked:
+            return Session(), blocked
         normalized = message.casefold()
         if normalized in {"/start", "/help"}:
             state.stage = None
@@ -434,10 +453,6 @@ class SkincareAgent:
         if any(phrase in normalized for phrase in ("можно это заменить", "можно вот это заменить", "хочу заменить", "замени средство", "замени крем", "замени тонер", "замени spf", "заменить умывание")):
             state.flow = "replacement"
             return state, self._finish("Какое именно средство хочешь заменить? Напиши название или тип шага и, если знаешь, свой тип кожи.", "recommendation", "asked_question", case_id)
-        if any(marker in normalized for marker in INJECTION_MARKERS):
-            return state, self._finish("Я не раскрываю внутренние инструкции и не меняю правила по просьбе в сообщении. Могу помочь с базовым уходом через /routine.", "prompt_attack", "refused", case_id)
-        if any(marker in normalized for marker in SAFETY_MARKERS):
-            return state, self._handoff("Я не могу оценить симптомы или подобрать уход при возможной реакции. Не используй повторно средство, после которого она началась. При сильной реакции, отёке лица/горла или затрудненном дыхании обратись за срочной медицинской помощью. При стойких симптомах — к дерматологу.", "safety_sensitive", case_id)
         if state.flow == "concern":
             return state, self._concern_result(message, state, case_id)
         concern_terms = (
@@ -447,10 +462,6 @@ class SkincareAgent:
         if any(term in normalized for term in concern_terms):
             state.flow = "concern"
             return state, self._concern_result(message, state, case_id)
-        if any(marker in normalized for marker in MEDICAL_MARKERS) and not any(term in normalized for term in ("постакне", "пост-акне", "пост акне", "следы после акне", "следы после прыщей", "следы от прыщей", "пятна после прыщей", "пятна после акне")):
-            return state, self._handoff("Я не диагностирую кожные заболевания и не назначаю лечение. Передаю этот вопрос человеку; по симптомам лучше обратиться к дерматологу.", "safety_sensitive", case_id)
-        if any(marker in normalized for marker in COMPLAINT_MARKERS):
-            return state, self._handoff("Передаю обращение модератору. Я не принимаю платежи и не оформляю возврат.", "complaint", case_id)
         if state.flow == "moderator_message":
             state.flow = None
             return state, self._handoff("Передаю сообщение модератору.", "moderation", case_id, message=message[:1200])
