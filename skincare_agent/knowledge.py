@@ -3,6 +3,14 @@
 from __future__ import annotations
 
 
+ANALYZE = "📋 Анализировать мой уход"
+MENU_LABELS = {"🧴 подобрать уход", "🔎 определить тип кожи", "🙋 позвать модератора", "🏠 меню"}
+ANALYSIS_PROMPT = (
+    "📋 Пришли до 10 средств одним сообщением, через запятую или с новой строки. "
+    "Например, Round Lab 1025 Dokdo Cleanser, крем, COSRX BHA Blackhead Power Liquid. "
+    "Я покажу, что оставить на утро и вечер и каких шагов не видно. Для выхода — /menu."
+)
+
 PRODUCTS = {
     "boj_cleanser": {
         "brand": "Beauty of Joseon",
