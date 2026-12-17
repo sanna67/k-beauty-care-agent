@@ -343,7 +343,7 @@ class SkincareAgent:
     def _follow_up_answer(self, text: str, session: Session, case_id: str) -> AgentResponse | None:
         value = text.casefold()
         cues = ("после чего", "после умывания", "когда наносить", "как наносить", "как использовать", "с чем использовать", "в каком порядке", "куда наносить", "до крема", "после крема")
-        if not session.last_recommendation or not any(cue in value for cue in cues):
+        if not session.last_recommendation or knowledge.is_care_question(text) or not any(cue in value for cue in cues):
             return None
 
         if session.last_recommendation == "boj_vita_c_serum":
@@ -456,7 +456,7 @@ class SkincareAgent:
             reply = "🏠 Главное меню\n/skin — анкета из четырёх вопросов\n/routine — уход по типу кожи\n/analyze — разбор твоих средств\n/replace — три замены\n/moderator — помощь человека\n\nМожно задать вопрос об уходе своими словами. Не указывай личные данные."
             if self.researcher and self.researcher.enabled:
                 reply += "\nВопросы вне FAQ и названия средств могут передаваться в Groq."
-            return state, self._finish(reply, "knowledge_question", "answered", case_id)
+            return state, self._finish(reply, "knowledge_question", "menu", case_id)
         if normalized == "/report":
             report = self.journal.report()
             lines = [f"Всего событий: {report['total']}", "По категориям:"]
@@ -484,6 +484,8 @@ class SkincareAgent:
                 if self.researcher.vision_enabled:
                     hint += "\n📷 Можно отправить одно фото упаковок без лица. Фото тоже получит Groq."
             return state, self._finish(hint, "analysis", "asked_question", case_id)
+        if normalized.startswith("/") and normalized not in {"/routine", "/skin", "/replace", "/moderator"}:
+            return state, self._finish("Не знаю такой команды. Список команд — /menu.", "unclear", "asked_question", case_id)
         if state.flow == "analysis" and not normalized.startswith("/") and normalized not in knowledge.MENU_LABELS:
             return state, self._analyze(message, state, case_id)
         if normalized in knowledge.MENU_LABELS or normalized in {"/routine", "/skin", "/replace", "/moderator",
@@ -498,7 +500,7 @@ class SkincareAgent:
             state.flow = "routine_type"
             return state, self._finish(
                 "🧴 Подберём базовый уход!\n\n"
-                "Нажми кнопку с твоим типом кожи ниже: «💧 Сухая кожа», «🌿 Жирная кожа» "
+                "Нажми кнопку с твоим типом кожи ниже: «💧 Сухая кожа», «🌿 Жирная кожа», "
                 "«✨ Комбинированная кожа» или «🌸 Нормальная кожа».\n\n"
                 "Не знаешь свой тип? Нажми «🔎 Определить тип кожи» — задам несколько простых вопросов.",
                 "recommendation", "asked_question", case_id,
