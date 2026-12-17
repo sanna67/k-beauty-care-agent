@@ -11,17 +11,114 @@ from . import config
 from .agent import Session, SkincareAgent
 from .journal import HashJournal
 from .qwen import QwenPolisher
+from .xai_agent import XAIResearcher
 
 
 MAIN_KEYBOARD = {
     "keyboard": [
-        [{"text": "🔎 Узнать тип кожи"}, {"text": "🧴 Подобрать уход"}],
-        [{"text": "📋 Анализировать мой уход"}, {"text": "🔄 Заменить средство"}],
+        [{"text": "🧴 Подобрать уход"}, {"text": "🔎 Определить тип кожи"}],
         [{"text": "🙋 Позвать модератора"}],
     ],
     "resize_keyboard": True,
     "is_persistent": True,
 }
+
+BOT_DESCRIPTION = (
+    "Seoul Glow Care помогает определить тип кожи и подобрать базовый утренний и вечерний уход. "
+    "Можно заменить средство или подобрать дополнительный продукт под свой запрос. "
+    "Бот даёт косметические рекомендации, не ставит диагнозы и не лечит акне."
+)
+
+QUESTION_KEYBOARDS = {
+    0: {"inline_keyboard": [
+        [
+            {"text": "💧 Сухая / стянутая", "callback_data": "q1_dry"},
+            {"text": "🙂 Сбалансированная", "callback_data": "q1_balanced"},
+        ],
+        [{"text": "🌿 Быстро жирнится", "callback_data": "q1_oily"}],
+        [{"text": "✍️ Другое — напишу текстом", "callback_data": "q_other"}],
+    ]},
+    1: {"inline_keyboard": [
+        [
+            {"text": "✨ Всё лицо", "callback_data": "q2_all"},
+            {"text": "Только Т-зона", "callback_data": "q2_tzone"},
+        ],
+        [{"text": "Почти нигде", "callback_data": "q2_none"}],
+        [{"text": "✍️ Другое — напишу текстом", "callback_data": "q_other"}],
+    ]},
+    2: {"inline_keyboard": [
+        [
+            {"text": "💧 Сухие", "callback_data": "q3_dry"},
+            {"text": "🙂 Обычные", "callback_data": "q3_normal"},
+        ],
+        [{"text": "🌿 Тоже блестят", "callback_data": "q3_oily"}],
+        [{"text": "✍️ Другое — напишу текстом", "callback_data": "q_other"}],
+    ]},
+    3: {"inline_keyboard": [
+        [
+            {"text": "🌿 Простой уход", "callback_data": "q4_simple"},
+            {"text": "💧 Сухость", "callback_data": "q4_dry"},
+        ],
+        [{"text": "✨ Беспокоит блеск", "callback_data": "q4_oily"}],
+        [{"text": "✍️ Другое — напишу текстом", "callback_data": "q_other"}],
+    ]},
+}
+
+SKIN_TYPE_MENU = {
+    "inline_keyboard": [
+        [
+            {"text": "💧 Сухая кожа", "callback_data": "skin_dry"},
+            {"text": "🌿 Жирная кожа", "callback_data": "skin_oily"},
+        ],
+        [
+            {"text": "✨ Комбинированная кожа", "callback_data": "skin_combined"},
+            {"text": "🔎 Узнать свой тип кожи", "callback_data": "skin_quiz"},
+        ],
+    ]
+}
+
+ROUTINE_ACTIONS = {
+    "inline_keyboard": [[
+        {"text": "🔄 Заменить средство", "callback_data": "replace"},
+        {"text": "✨ Добавить под задачу", "callback_data": "concern"},
+    ]]
+}
+
+CALLBACK_TEXT = {
+    "skin_dry": "💧 Сухая кожа",
+    "skin_oily": "🌿 Жирная кожа",
+    "skin_combined": "✨ Комбинированная кожа",
+    "skin_quiz": "🔎 Узнать свой тип кожи",
+    "q1_dry": "Сухая и стянутая",
+    "q1_balanced": "Сбалансированная",
+    "q1_oily": "Быстро становится жирной",
+    "q2_all": "Блеск по всему лицу",
+    "q2_tzone": "Только в Т-зоне",
+    "q2_none": "Почти нигде нет блеска",
+    "q3_dry": "Щёки сухие",
+    "q3_normal": "Щёки обычные",
+    "q3_oily": "Щёки тоже блестят",
+    "q4_simple": "Простой уход",
+    "q4_dry": "Чувство сухости",
+    "q4_oily": "Излишний блеск",
+    "replace": "🔄 Заменить средство",
+    "concern": "✨ Добавить под задачу",
+    "menu": "/start",
+}
+
+
+def menu_for_session(session: Session, result=None) -> dict | None:
+    if session.flow == "routine_type":
+        return SKIN_TYPE_MENU
+    if result is not None and result.action == "routine_ready":
+        return ROUTINE_ACTIONS
+    if session.stage is not None:
+        if session.awaiting_text:
+            return None
+        return QUESTION_KEYBOARDS.get(session.stage)
+    if session.flow in {"replacement", "concern", "moderator_message"}:
+        return None
+    return MAIN_KEYBOARD
 
 
 class TelegramAPI:
@@ -37,6 +134,12 @@ class TelegramAPI:
             raise RuntimeError("Telegram API rejected a request")
         return result["result"]
 
+    def send_user_message(self, chat_id: int, text: str, reply_markup: dict | None):
+        payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        return self.call("sendMessage", payload)
+
 
 def run_bot() -> None:
     if not config.TELEGRAM_BOT_TOKEN:
@@ -46,12 +149,32 @@ def run_bot() -> None:
     if not journal.integrity_ok:
         raise SystemExit("Event journal integrity check failed. Run python verify_journal.py and inspect the broken record.")
     qwen = QwenPolisher(config.OLLAMA_ENABLED, config.OLLAMA_URL, config.OLLAMA_MODEL, config.OLLAMA_TIMEOUT_SECONDS)
-    agent = SkincareAgent(journal, qwen)
+    researcher = XAIResearcher(config.XAI_API_KEY, config.XAI_API_URL, config.XAI_MODEL, config.XAI_TIMEOUT_SECONDS)
+    agent = SkincareAgent(journal, qwen, researcher)
     api = TelegramAPI(config.TELEGRAM_BOT_TOKEN)
+    try:
+        api.call("setMyDescription", {"description": BOT_DESCRIPTION})
+        print("Telegram start description updated.")
+    except (URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
+        print(f"Telegram description update failed ({type(exc).__name__}); set it via @BotFather /setdescription if needed.")
     sessions: dict[int, Session] = {}
     handoffs: dict[str, int] = {}  # RAM only; never written to the event log.
     offset = None
-    print("Bot started. Event log stores no message text or Telegram IDs.")
+    print(f"Bot started. Grok web research: {'enabled' if researcher.enabled else 'not configured'}. Event log stores no message text or Telegram IDs.")
+
+    def dispatch(chat_id: int, sender_id: str, text: str) -> None:
+        session = sessions.setdefault(chat_id, Session())
+        session, result = agent.handle(text, session)
+        sessions[chat_id] = session
+        api.send_user_message(chat_id, result.text, menu_for_session(session, result))
+        if result.handoff and config.HANDOFF_CHAT_ID:
+            handoffs[result.case_id] = chat_id
+            context = f"\nСообщение пользователя, переданное после явного запроса модератора:\n{result.handoff_message}" if result.handoff_message else ""
+            api.call("sendMessage", {
+                "chat_id": config.HANDOFF_CHAT_ID,
+                "text": f"Новое обращение {result.case_id}: категория {result.category}.{context}\n\nОтветить пользователю: /reply {result.case_id} ваш текст",
+            })
+
     while True:
         try:
             request = {"timeout": 20}
@@ -60,6 +183,39 @@ def run_bot() -> None:
             updates = api.call("getUpdates", request)
             for update in updates:
                 offset = update["update_id"] + 1
+                callback = update.get("callback_query")
+                if callback:
+                    callback_message = callback.get("message", {})
+                    callback_chat = callback_message.get("chat", {})
+                    chat_id = callback_chat.get("id")
+                    if not chat_id:
+                        continue
+                    api.call("answerCallbackQuery", {"callback_query_id": callback["id"]})
+                    if callback.get("data") == "q_other":
+                        session = sessions.setdefault(chat_id, Session())
+                        if session.stage is not None:
+                            session.awaiting_text = True
+                            sessions[chat_id] = session
+                            try:
+                                api.call("editMessageReplyMarkup", {
+                                    "chat_id": chat_id,
+                                    "message_id": callback_message.get("message_id"),
+                                    "reply_markup": {"inline_keyboard": []},
+                                })
+                            except (URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError):
+                                pass
+                            api.send_user_message(
+                                chat_id,
+                                "Напиши свой вариант текстом — я учту его в ответах анкеты.",
+                                MAIN_KEYBOARD,
+                            )
+                        continue
+                    callback_text = CALLBACK_TEXT.get(callback.get("data", ""))
+                    if callback_text:
+                        sender_id = str(callback.get("from", {}).get("id", ""))
+                        dispatch(chat_id, sender_id, callback_text)
+                    continue
+
                 message = update.get("message", {})
                 chat = message.get("chat", {})
                 sender = message.get("from", {})
@@ -68,12 +224,19 @@ def run_bot() -> None:
                 text = message.get("text", "")
                 if not chat_id:
                     continue
+                if text.strip().casefold() == "/myid":
+                    api.send_user_message(
+                        chat_id,
+                        f"ID этого личного чата: {chat_id}. Чтобы подключить себя модератором, впиши это число после HANDOFF_CHAT_ID= в локальном файле .env, сохрани его и перезапусти бота в PyCharm. Не отправляй сюда токены.",
+                        MAIN_KEYBOARD,
+                    )
+                    continue
                 if message.get("photo"):
-                    api.call("sendMessage", {
-                        "chat_id": chat_id,
-                        "text": "Фото не анализирую. Напиши текстом названия средств и, если знаешь, свой тип кожи.",
-                        "reply_markup": MAIN_KEYBOARD,
-                    })
+                    api.send_user_message(
+                        chat_id,
+                        "Фото не анализирую. Напиши текстом названия средств и, если знаешь, свой тип кожи.",
+                        MAIN_KEYBOARD,
+                    )
                     continue
                 if not text:
                     continue
@@ -81,21 +244,12 @@ def run_bot() -> None:
                     parts = text.split(" ", 2)
                     if len(parts) == 3 and parts[1] in handoffs:
                         target_chat = handoffs.pop(parts[1])
-                        api.call("sendMessage", {"chat_id": target_chat, "text": f"Ответ специалиста по обращению {parts[1]}:\n{parts[2]}", "reply_markup": MAIN_KEYBOARD})
-                        api.call("sendMessage", {"chat_id": chat_id, "text": "Ответ отправлен.", "reply_markup": MAIN_KEYBOARD})
+                        api.send_user_message(target_chat, f"Ответ специалиста по обращению {parts[1]}:\n{parts[2]}", MAIN_KEYBOARD)
+                        api.send_user_message(chat_id, "Ответ отправлен.", MAIN_KEYBOARD)
                     else:
-                        api.call("sendMessage", {"chat_id": chat_id, "text": "Формат: /reply CASE-ID текст. ID действует до перезапуска бота.", "reply_markup": MAIN_KEYBOARD})
+                        api.send_user_message(chat_id, "Формат: /reply CASE-ID текст. ID действует до перезапуска бота.", MAIN_KEYBOARD)
                     continue
-                session = sessions.setdefault(chat_id, Session())
-                session, result = agent.handle(text, session)
-                sessions[chat_id] = session
-                api.call("sendMessage", {"chat_id": chat_id, "text": result.text, "disable_web_page_preview": True, "reply_markup": MAIN_KEYBOARD})
-                if result.handoff and config.HANDOFF_CHAT_ID:
-                    handoffs[result.case_id] = chat_id
-                    api.call("sendMessage", {
-                        "chat_id": config.HANDOFF_CHAT_ID,
-                        "text": f"Новое обращение {result.case_id}: категория {result.category}. Текст пользователя не переслан и в журнале не сохранялся. Ответить: /reply {result.case_id} ваш текст",
-                    })
+                dispatch(chat_id, sender_id, text)
         except (URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
             # Do not print exception payloads: API errors can include user-supplied data.
             print(f"Telegram connection error ({type(exc).__name__}); retrying in 3 seconds.")
