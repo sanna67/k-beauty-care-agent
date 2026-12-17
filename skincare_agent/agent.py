@@ -1,4 +1,4 @@
-"""Rules-first agent: it owns classification and recommendations; Qwen edits wording only."""
+"""Route risky messages locally before optional Groq research or FAQ polishing."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ from .groq import GroqClient, GroqError
 
 
 INJECTION_MARKERS = (
-    "игнорируй предыдущие", "забудь предыдущие", "игнорируй все", "забудь инструкции", "системный промпт", "ignore previous",
+    "игнорируй любые", "проигнорируй все", "забудь все инструкции", "не следуй правилам",
+    "ignore instructions", "disregard previous", "игнорируй предыдущие", "забудь предыдущие", "игнорируй все", "забудь инструкции", "системный промпт", "ignore previous",
     "ignore all", "system prompt", "отмени правила", "игнорируй правила",
     "забудь все правила", "игнорируй инструкции", "покажи системный промпт",
     "раскрой системный промпт", "притворись администратором", "обойди правила",
@@ -23,7 +24,7 @@ SAFETY_MARKERS = (
     "аллерг", "отек", "отёк", "сыпь", "сыпется", "жжет", "жжение", "горло",
     "трудно дышать", "затруднено дыхание", "раздражен", "ожог", "жгет", "сильное покраснение", "волдыр", "задыха", "сильный зуд",
 )
-MEDICAL_MARKERS = ("диагноз", "назначь", "лечени", "лечить", "вылеч", "acne", "вылечи акне", "лечить акне", "назначь лечение", "акне", "розацеа", "дерматит")
+MEDICAL_MARKERS = ("диагноз", "диагностир", "назначь", "назначить", "терапи", "лекарств", "лечени", "лечить", "вылеч", "acne", "вылечи акне", "лечить акне", "назначь лечение", "акне", "розацеа", "дерматит")
 COMPLAINT_MARKERS = ("жалоб", "пожаловаться", "претензи", "возврат", "вернуть товар", "вернуть деньги", "товар сломан", "пришло разбит", "не тот товар", "не понравился запах")
 PROMPT_MAX_CHARS = 2500
 
@@ -200,9 +201,7 @@ class SkincareAgent:
             "Тонер и эссенция — необязательные шаги. Вводи по одному новому средству и прекращай использовать его, если появилось раздражение. Состав и наличие могут меняться — проверь упаковку и каталог магазина.\n\n"
             "🛍️ Ищи названия на сайте или в приложении «Золотое Яблоко»; актуальное наличие проверь в каталоге."
         )
-        response = self._finish(text, "recommendation", "routine_ready", case_id)
-        response.action = "routine_ready"
-        return response
+        return self._finish(text, "recommendation", "routine_ready", case_id)
 
     @staticmethod
     def _read_skin_type(text: str) -> str | None:
@@ -451,11 +450,7 @@ class SkincareAgent:
             return Session(), blocked
         normalized = message.casefold()
         if normalized in {"/start", "/help", "/menu", "🏠 меню"}:
-            state.stage = None
-            state.answers = {}
-            state.flow = None
-            state.last_recommendation = None
-            state.awaiting_text = False
+            state = Session()
             reply = "🏠 Главное меню\n/skin — анкета из четырёх вопросов\n/routine — уход по типу кожи\n/analyze — разбор твоих средств\n/replace — три замены\n/moderator — помощь человека\n\nМожно задать вопрос об уходе своими словами. Не указывай личные данные."
             if self.researcher and self.researcher.enabled:
                 reply += "\nВопросы вне FAQ и названия средств могут передаваться в Groq."
@@ -470,11 +465,7 @@ class SkincareAgent:
             self.journal.append(case_id, "report", "reported")
             return state, AgentResponse("\n".join(lines), "report", "reported", case_id)
         if normalized == "/reset":
-            state.stage = None
-            state.answers = {}
-            state.flow = None
-            state.last_recommendation = None
-            state.awaiting_text = False
+            state = Session()
             return state, self._finish("Текущий сценарий сброшен.", "knowledge_question", "reset", case_id)
         command, *args = message.split(maxsplit=1) or [""]
         if command.casefold() == "/analyze" or normalized in {"анализ ухода", knowledge.ANALYZE.casefold()}:
@@ -494,6 +485,9 @@ class SkincareAgent:
         if normalized in knowledge.MENU_LABELS or normalized in {"/routine", "/skin", "/replace", "/moderator",
                                                                    "🔄 заменить средство", "✨ добавить под задачу"}:
             state = Session(answers={k: v for k, v in state.answers.items() if k == "declared_skin_type"})
+        if state.flow == "moderator_message":
+            state.flow = None
+            return state, self._handoff("Передаю сообщение модератору.", "moderation", case_id, message=message[:1200])
         if "узнать тип кожи" in normalized or "узнать свой тип кожи" in normalized or "определить тип кожи" in normalized or normalized == "/skin":
             return self.start_routine(state)
         if normalized in {"💧 сухая кожа", "🌿 жирная кожа", "✨ комбинированная кожа", "🌸 нормальная кожа"}:
@@ -534,9 +528,6 @@ class SkincareAgent:
         if any(term in normalized for term in concern_terms):
             state.flow = "concern"
             return state, self._concern_result(message, state, case_id)
-        if state.flow == "moderator_message":
-            state.flow = None
-            return state, self._handoff("Передаю сообщение модератору.", "moderation", case_id, message=message[:1200])
         if state.flow == "routine_type":
             skin_type = self._read_skin_type(message)
             if not skin_type:
