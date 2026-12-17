@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
+import re
 import time
+from http.client import HTTPException
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener
 
 from . import config
 from .agent import Session, SkincareAgent
 from .journal import HashJournal
 from .qwen import QwenPolisher
-from .groq import GroqClient
+from .groq import GroqClient, NoRedirect
 
 
 MAIN_KEYBOARD = {
@@ -121,18 +123,43 @@ def menu_for_session(session: Session, result=None) -> dict | None:
     return MAIN_KEYBOARD
 
 
+MAX_PHOTO_BYTES = 3_000_000
+
+
 class TelegramAPI:
     def __init__(self, token: str):
+        self._http = build_opener(NoRedirect())
+        self._files = f"https://api.telegram.org/file/bot{token}/"
         self.base = f"https://api.telegram.org/bot{token}/"
 
     def call(self, method: str, payload: dict):
         body = json.dumps(payload).encode("utf-8")
         request = Request(self.base + method, data=body, headers={"Content-Type": "application/json"})
-        with urlopen(request, timeout=35) as response:
+        with self._http.open(request, timeout=35) as response:
             result = json.loads(response.read().decode("utf-8"))
         if not result.get("ok"):
             raise RuntimeError("Telegram API rejected a request")
         return result["result"]
+
+    def download_photo(self, sizes: list[dict]) -> bytes:
+        candidates = [p for p in sizes if p.get("file_size", 0) <= MAX_PHOTO_BYTES]
+        if not candidates:
+            raise ValueError("Photo too large")
+        photo = max(candidates, key=lambda p: p["width"] * p["height"])
+        try:
+            meta = self.call("getFile", {"file_id": photo["file_id"]})
+            path = meta["file_path"]
+            if not re.fullmatch(r"photos/[A-Za-z0-9_-]+\.jpe?g", path, re.I):
+                raise ValueError("Unexpected photo path")
+            if meta.get("file_size", 0) > MAX_PHOTO_BYTES:
+                raise ValueError("Photo too large")
+            with self._http.open(self._files + path, timeout=15) as response:
+                image = response.read(MAX_PHOTO_BYTES + 1)
+        except (HTTPException, OSError, LookupError, TypeError, ValueError, RuntimeError):
+            raise ValueError("Photo unavailable") from None
+        if len(image) > MAX_PHOTO_BYTES or not image.startswith(b"\xff\xd8\xff"):
+            raise ValueError("Invalid photo")
+        return image
 
     def send_user_message(self, chat_id: int, text: str, reply_markup: dict | None):
         payload = {"chat_id": chat_id, "text": text, "disable_web_page_preview": True}
@@ -155,16 +182,19 @@ def run_bot() -> None:
     try:
         api.call("setMyDescription", {"description": BOT_DESCRIPTION})
         print("Telegram start description updated.")
-    except (URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
+    except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
         print(f"Telegram description update failed ({type(exc).__name__}); set it via @BotFather /setdescription if needed.")
     sessions: dict[int, Session] = {}
     handoffs: dict[str, int] = {}  # RAM only; never written to the event log.
     offset = None
     print(f"Bot started. Groq: {'enabled' if researcher.enabled else 'not configured'}. Event log stores no message text or Telegram IDs.")
 
-    def dispatch(chat_id: int, sender_id: str, text: str) -> None:
+    def dispatch(chat_id: int, text: str, photos: list[dict] | None = None) -> None:
         session = sessions.setdefault(chat_id, Session())
-        session, result = agent.handle(text, session)
+        if photos:
+            session, result = agent.handle_photo(lambda: api.download_photo(photos), text, session)
+        else:
+            session, result = agent.handle(text, session)
         sessions[chat_id] = session
         api.send_user_message(chat_id, result.text, menu_for_session(session, result))
         if result.handoff and config.HANDOFF_CHAT_ID:
@@ -202,7 +232,7 @@ def run_bot() -> None:
                                     "message_id": callback_message.get("message_id"),
                                     "reply_markup": {"inline_keyboard": []},
                                 })
-                            except (URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError):
+                            except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError):
                                 pass
                             api.send_user_message(
                                 chat_id,
@@ -212,8 +242,7 @@ def run_bot() -> None:
                         continue
                     callback_text = CALLBACK_TEXT.get(callback.get("data", ""))
                     if callback_text:
-                        sender_id = str(callback.get("from", {}).get("id", ""))
-                        dispatch(chat_id, sender_id, callback_text)
+                        dispatch(chat_id, callback_text)
                     continue
 
                 message = update.get("message", {})
@@ -232,11 +261,7 @@ def run_bot() -> None:
                     )
                     continue
                 if message.get("photo"):
-                    api.send_user_message(
-                        chat_id,
-                        "Фото не анализирую. Напиши текстом названия средств и, если знаешь, свой тип кожи.",
-                        MAIN_KEYBOARD,
-                    )
+                    dispatch(chat_id, message.get("caption", ""), message["photo"])
                     continue
                 if not text:
                     continue
@@ -249,8 +274,8 @@ def run_bot() -> None:
                     else:
                         api.send_user_message(chat_id, "Формат: /reply CASE-ID текст. ID действует до перезапуска бота.", MAIN_KEYBOARD)
                     continue
-                dispatch(chat_id, sender_id, text)
-        except (URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
+                dispatch(chat_id, text)
+        except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
             # Do not print exception payloads: API errors can include user-supplied data.
             print(f"Telegram connection error ({type(exc).__name__}); retrying in 3 seconds.")
             time.sleep(3)
