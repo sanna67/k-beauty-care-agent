@@ -21,7 +21,7 @@ def run_demo() -> None:
     qwen = QwenPolisher(config.OLLAMA_ENABLED, config.OLLAMA_URL, config.OLLAMA_MODEL, config.OLLAMA_TIMEOUT_SECONDS)
     agent = SkincareAgent(journal, qwen, GroqClient.configured())
     session = Session()
-    print("Демо. Введите /routine, /report или :quit. Переписка не сохраняется в журнал.")
+    print("Демо. Введите /menu, /analyze, /report или :quit. Переписка не сохраняется в журнал.")
     while True:
         try:
             text = input("Вы: ").strip()

@@ -9,7 +9,7 @@ from http.client import HTTPException
 from urllib.error import URLError
 from urllib.request import Request, build_opener
 
-from . import config
+from . import config, knowledge
 from .agent import Session, SkincareAgent
 from .journal import HashJournal
 from .qwen import QwenPolisher
@@ -19,7 +19,8 @@ from .groq import GroqClient, NoRedirect
 MAIN_KEYBOARD = {
     "keyboard": [
         [{"text": "🧴 Подобрать уход"}, {"text": "🔎 Определить тип кожи"}],
-        [{"text": "🙋 Позвать модератора"}],
+        [{"text": knowledge.ANALYZE}],
+        [{"text": "🙋 Позвать модератора"}, {"text": "🏠 Меню"}],
     ],
     "resize_keyboard": True,
     "is_persistent": True,
@@ -27,7 +28,7 @@ MAIN_KEYBOARD = {
 
 BOT_DESCRIPTION = (
     "Seoul Glow Care помогает определить тип кожи и подобрать базовый утренний и вечерний уход. "
-    "Можно заменить средство или подобрать дополнительный продукт под свой запрос. "
+    "Команда /analyze разбирает список средств. Для фото упаковок сначала открой /analyze. "
     "Бот даёт косметические рекомендации, не ставит диагнозы и не лечит акне."
 )
 
@@ -74,7 +75,10 @@ SKIN_TYPE_MENU = {
         ],
         [
             {"text": "✨ Комбинированная кожа", "callback_data": "skin_combined"},
-            {"text": "🔎 Узнать свой тип кожи", "callback_data": "skin_quiz"},
+            {"text": "🌸 Нормальная кожа", "callback_data": "skin_normal"},
+        ],
+        [
+            {"text": "🔎 Определить тип кожи", "callback_data": "skin_quiz"},
         ],
     ]
 }
@@ -83,14 +87,15 @@ ROUTINE_ACTIONS = {
     "inline_keyboard": [[
         {"text": "🔄 Заменить средство", "callback_data": "replace"},
         {"text": "✨ Добавить под задачу", "callback_data": "concern"},
-    ]]
+    ], [{"text": knowledge.ANALYZE, "callback_data": "analyze"}]]
 }
 
 CALLBACK_TEXT = {
     "skin_dry": "💧 Сухая кожа",
     "skin_oily": "🌿 Жирная кожа",
     "skin_combined": "✨ Комбинированная кожа",
-    "skin_quiz": "🔎 Узнать свой тип кожи",
+    "skin_quiz": "🔎 Определить тип кожи",
+    "skin_normal": "🌸 Нормальная кожа",
     "q1_dry": "Сухая и стянутая",
     "q1_balanced": "Сбалансированная",
     "q1_oily": "Быстро становится жирной",
@@ -105,8 +110,13 @@ CALLBACK_TEXT = {
     "q4_oily": "Излишний блеск",
     "replace": "🔄 Заменить средство",
     "concern": "✨ Добавить под задачу",
-    "menu": "/start",
+    "menu": "/menu",
+    "analyze": "/analyze",
 }
+
+
+for keyboard in [*QUESTION_KEYBOARDS.values(), SKIN_TYPE_MENU, ROUTINE_ACTIONS]:
+    keyboard["inline_keyboard"].append([{"text": "🏠 Меню", "callback_data": "menu"}])
 
 
 def menu_for_session(session: Session, result=None) -> dict | None:
@@ -118,8 +128,6 @@ def menu_for_session(session: Session, result=None) -> dict | None:
         if session.awaiting_text:
             return None
         return QUESTION_KEYBOARDS.get(session.stage)
-    if session.flow in {"replacement", "concern", "moderator_message"}:
-        return None
     return MAIN_KEYBOARD
 
 
