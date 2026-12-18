@@ -6,7 +6,7 @@ import json
 import re
 import time
 from http.client import HTTPException
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 from . import config, knowledge
@@ -134,6 +134,25 @@ def menu_for_session(session: Session, result=None) -> dict | None:
 MAX_PHOTO_BYTES = 3_000_000
 
 
+class TelegramHTTPError(RuntimeError):
+    """Report only the method, HTTP status, and a known conflict label."""
+
+
+def telegram_http_error(method: str, error: HTTPError) -> TelegramHTTPError:
+    label = ""
+    if method == "getUpdates" and error.code == 409:
+        try:
+            description = json.loads(error.read(4096)).get("description", "")
+            if isinstance(description, str):
+                if "webhook is active" in description.lower():
+                    label = " (active webhook)"
+                elif "other getupdates request" in description.lower():
+                    label = " (another polling process)"
+        except (AttributeError, HTTPException, OSError, ValueError):
+            pass
+    return TelegramHTTPError(f"Telegram {method} returned HTTP {error.code}{label}")
+
+
 class TelegramAPI:
     def __init__(self, token: str):
         self._http = build_opener(NoRedirect())
@@ -143,8 +162,12 @@ class TelegramAPI:
     def call(self, method: str, payload: dict):
         body = json.dumps(payload).encode("utf-8")
         request = Request(self.base + method, data=body, headers={"Content-Type": "application/json"})
-        with self._http.open(request, timeout=35) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        try:
+            with self._http.open(request, timeout=35) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            with exc:
+                raise telegram_http_error(method, exc) from None
         if not result.get("ok"):
             raise RuntimeError("Telegram API rejected a request")
         return result["result"]
@@ -191,7 +214,8 @@ def run_bot() -> None:
         api.call("setMyDescription", {"description": BOT_DESCRIPTION})
         print("Telegram start description updated.")
     except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
-        print(f"Telegram description update failed ({type(exc).__name__}); set it via @BotFather /setdescription if needed.")
+        detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
+        print(f"Telegram description update failed ({detail}); set it via @BotFather /setdescription if needed.")
     sessions: dict[int, Session] = {}
     handoffs: dict[str, int] = {}  # RAM only; never written to the event log.
     offset = None
@@ -291,6 +315,7 @@ def run_bot() -> None:
                 dispatch(chat_id, text)
         except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
             # Do not print exception payloads: API errors can include user-supplied data.
-            print(f"Telegram connection error ({type(exc).__name__}); retrying in 3 seconds.")
+            detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
+            print(f"Telegram connection error ({detail}); retrying in 3 seconds.")
             time.sleep(3)
 
