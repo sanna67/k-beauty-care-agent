@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from . import config
+from .analysis import Item, ROLES
 
 
 SYSTEM = (
@@ -110,3 +111,34 @@ class GroqClient:
         if re.findall(r"(?m)^\s*(\d+)[.)]", result) != ["1", "2", "3"]:
             raise GroqError("invalid_options")
         return result[:3300] + "\n\n" + CHECK_LABEL
+
+    def classify(self, items: list[Item]) -> list[Item]:
+        """Only accept role identifiers and short source labels, never generated advice."""
+        data = [{"name": i.name, "local_role": i.role} for i in items]
+        result = self._research(
+            " Определи назначение каждого средства. Сохрани порядок и число позиций. "
+            "Верни только JSON-массив объектов вида "
+            '{"role":"cleanser","source":"Round Lab"}. '
+            "source — только название подтверждённого источника или пустая строка. "
+            "Для неясных продуктов выбери unknown. Кислоты для отшелушивания, ретиноиды "
+            "и витамин C отнеси к active. Возможные role — " + ", ".join(ROLES),
+            json.dumps(data, ensure_ascii=False),
+        )
+        try:
+            rows = json.loads(result.removeprefix("```json").removesuffix("```").strip())
+        except (ValueError, RecursionError):
+            raise GroqError("invalid_classification") from None
+        if not isinstance(rows, list) or len(rows) != len(items):
+            raise GroqError("invalid_count")
+        enriched = []
+        for item, row in zip(items, rows):
+            if not isinstance(row, dict) or not isinstance(row.get("role"), str) or row["role"] not in ROLES:
+                raise GroqError("invalid_role")
+            source = row.get("source")
+            if not self.web_search or not isinstance(source, str) or not re.fullmatch(r"[\w .&'-]{1,48}", source):
+                source = ""
+            if item.role == "active" or item.source == "каталог" or row["role"] == "unknown":
+                enriched.append(Item(item.name, item.role, source or item.source))
+            else:
+                enriched.append(Item(item.name, row["role"], source or "оценка ИИ"))
+        return enriched
