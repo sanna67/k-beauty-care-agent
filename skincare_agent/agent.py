@@ -140,7 +140,7 @@ class SkincareAgent:
         elif field == "cheeks":
             if any(word in value for word in ("сух", "стянут")):
                 parsed = "dry"
-            elif any(word in value for word in ("жир", "блест", "жирн")):
+            elif any(word in value for word in ("жир", "блест")):
                 parsed = "oily"
             elif any(word in value for word in ("обыч", "норм", "сбаланс")):
                 parsed = "normal"
@@ -174,8 +174,6 @@ class SkincareAgent:
             return "жирная"
         if answers.get("after_wash") == "dry" and answers.get("t_zone") == "none" and answers.get("cheeks") == "dry":
             return "сухая"
-        if answers.get("t_zone") == "t_zone" and answers.get("cheeks") in {"dry", "normal"}:
-            return "комбинированная"
         return "нормальная или комбинированная"
 
     def _routine_result(self, answers: dict[str, str], case_id: str) -> AgentResponse:
@@ -187,15 +185,15 @@ class SkincareAgent:
         oil = knowledge.PRODUCTS["roundlab_oil"]
         essence = knowledge.PRODUCTS["cosrx_essence"]
         text = (
-            f"✨ По ответам у тебя, вероятно, {skin_type} тип кожи. Это подсказка для выбора текстуры, не диагноз.\n\n"
+            f"✨ По ответам у тебя, вероятно, {skin_type} кожа. Это подсказка для выбора текстуры, не диагноз.\n\n"
             f"☀️ Утро\n"
             f"1. Умывание — {cleanser['brand']} {cleanser['name']}\n"
             f"2. Тонер, по желанию — {toner['brand']} {toner['name']}\n"
             f"3. Крем — {cream['brand']} {cream['name']}\n"
             f"4. SPF — {sunscreen['brand']} {sunscreen['name']}. Наноси по инструкции на упаковке.\n\n"
             f"🌙 Вечер\n"
-            f"1. Если был макияж или стойкий SPF: бальзам для очищения — {oil['brand']} {oil['name']}. Затем умойся пенкой.\n"
-            f"2. Повтори умывание.\n"
+            f"1. Если был макияж или стойкий SPF: бальзам для очищения — {oil['brand']} {oil['name']}.\n"
+            f"2. Умойся мягким водным средством.\n"
             f"3. Эссенция, по желанию — {essence['brand']} {essence['name']}, затем крем.\n\n"
             "Тонер и эссенция — необязательные шаги. Вводи по одному новому средству и прекращай использовать его, если появилось раздражение. Состав и наличие могут меняться — проверь упаковку и каталог магазина.\n\n"
             "🛍️ Ищи названия на сайте или в приложении «Золотое Яблоко»; актуальное наличие проверь в каталоге."
@@ -226,7 +224,7 @@ class SkincareAgent:
                 return self._finish(answer, "recommendation", "researched", case_id)
             except XAIError:
                 pass
-        display_type = skin_type or "не указанного типа"
+        display_type = f"Учитываю твой ответ «{skin_type} кожа». " if skin_type else ""
         groups = {
             "cleanser": ("boj_cleanser", "roundlab_cleanser", "cosrx_cleanser", "roundlab_birch_cleanser", "roundlab_mugwort_cleanser"),
             "toner": ("roundlab_toner", "isntree_toner", "cosrx_toner", "purito_toner"),
@@ -285,7 +283,7 @@ class SkincareAgent:
         )
         session.last_recommendation = "replacement"
         return self._finish(
-            f"🔄 Вот три варианта замены для {display_type} кожи. Это подбор по каталогу, не проверка индивидуальной переносимости:\n\n{items}\n\nВводи по одному новому средству. 🛍️ Ищи названия на сайте или в приложении «Золотое Яблоко»; наличие проверь в каталоге.",
+            f"🔄 Вот три варианта замены. {display_type}Это подбор по каталогу, не проверка индивидуальной переносимости:\n\n{items}\n\nВводи по одному новому средству. 🛍️ Ищи названия на сайте или в приложении «Золотое Яблоко»; наличие проверь в каталоге.",
             "recommendation", "answered", case_id,
         )
 
