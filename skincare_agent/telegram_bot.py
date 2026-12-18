@@ -251,6 +251,18 @@ def poll_updates(api: TelegramAPI):
             offset = update["update_id"] + 1
 
 
+def restore_polling(api: TelegramAPI, expected_username: str) -> None:
+    """Снимаем вебхук только по явной настройке и после сверки имени бота."""
+    if not expected_username:
+        return
+    name = api.call("getMe", {})["username"]
+    if name.casefold() != expected_username.lstrip("@").casefold():
+        raise SystemExit("Telegram bot username mismatch. Check configuration.")
+    if api.call("getWebhookInfo", {}).get("url"):
+        api.call("deleteWebhook", {"drop_pending_updates": False})
+        print("Telegram webhook removed for polling. Queue preserved.")
+
+
 def run_bot() -> None:
     if not config.TELEGRAM_BOT_TOKEN:
         raise SystemExit("TELEGRAM_BOT_TOKEN is empty. Copy .env.example to .env and add the token from @BotFather.")
@@ -262,6 +274,15 @@ def run_bot() -> None:
     researcher = GroqClient.configured()
     agent = SkincareAgent(journal, qwen, researcher)
     api = TelegramAPI(config.TELEGRAM_BOT_TOKEN)
+    if config.TELEGRAM_POLLING_BOT:
+        while True:
+            try:
+                restore_polling(api, config.TELEGRAM_POLLING_BOT)
+                break
+            except TRANSPORT_ERRORS as exc:
+                detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
+                print(f"Telegram setup failed ({detail}).")
+                time.sleep(max(30, exc.retry_after) if isinstance(exc, TelegramHTTPError) else 30)
     try:
         api.call("setMyDescription", {"description": BOT_DESCRIPTION})
         print("Telegram start description updated.")

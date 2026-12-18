@@ -41,3 +41,6 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()
 GROQ_WEB_SEARCH = os.getenv("GROQ_WEB_SEARCH", "true").lower() in {"1", "true", "yes", "on"}
 GROQ_TIMEOUT_SECONDS = 30
+
+# Только для выделенного бота, когда владелец переводит его с вебхука на опрос.
+TELEGRAM_POLLING_BOT = os.getenv("TELEGRAM_POLLING_BOT", "").strip()

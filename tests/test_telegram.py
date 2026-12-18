@@ -132,3 +132,23 @@ class PollTests(unittest.TestCase):
         with patch("time.sleep") as sleep, patch("builtins.print"):
             self.assertEqual(next(poll_updates(api))["update_id"], 1)
         sleep.assert_called_once_with(33)
+
+    def test_webhook_cleanup_requires_exact_bot_and_opt_in(self):
+        from skincare_agent.telegram_bot import restore_polling
+        api = Mock()
+        restore_polling(api, "")
+        api.call.assert_not_called()
+        api.call.return_value = {"username": "other_bot"}
+        with self.assertRaises(SystemExit):
+            restore_polling(api, "example_bot")
+        api.call.assert_called_once_with("getMe", {})
+
+    def test_webhook_cleanup_keeps_pending_messages(self):
+        from unittest.mock import patch
+        from skincare_agent.telegram_bot import restore_polling
+        api = Mock()
+        api.call.side_effect = [{"username": "example_bot"}, {"url": "private"}, True]
+        with patch("builtins.print") as log:
+            restore_polling(api, "@Example_Bot")
+        api.call.assert_called_with("deleteWebhook", {"drop_pending_updates": False})
+        self.assertNotIn("private", str(log.call_args_list))
