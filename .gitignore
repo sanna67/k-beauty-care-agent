@@ -7,3 +7,9 @@ data/handoffs.jsonl
 
 .idea/
 data/*.log
+
+# Local secrets and backup files
+.env.*
+!.env.example
+*.pem
+*.key
