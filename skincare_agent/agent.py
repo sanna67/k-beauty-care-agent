@@ -10,7 +10,7 @@ from typing import Any
 from . import config, knowledge
 from .journal import HashJournal
 from .qwen import QwenPolisher
-from .xai_agent import XAIError, XAIResearcher
+from .groq import GroqClient, GroqError
 
 
 INJECTION_MARKERS = (
@@ -60,7 +60,7 @@ class SkincareAgent:
         self,
         journal: HashJournal,
         qwen: QwenPolisher | None = None,
-        researcher: XAIResearcher | None = None,
+        researcher: GroqClient | None = None,
     ):
         self.journal = journal
         self.qwen = qwen
@@ -220,12 +220,14 @@ class SkincareAgent:
     def _replacement_result(self, text: str, session: Session, case_id: str) -> AgentResponse:
         value = text.casefold()
         skin_type = self._read_skin_type(value) or session.answers.get("declared_skin_type")
+        action = "answered"
         if self.researcher is not None and self.researcher.enabled:
             try:
-                answer = self.researcher.analyze_text(text, mode="replacement", skin_type=skin_type)
+                answer = self.researcher.replacements(text, skin_type)
+                session.last_recommendation = "replacement"
                 return self._finish(answer, "recommendation", "researched", case_id)
-            except XAIError:
-                pass
+            except GroqError:
+                action = "fallback"
         display_type = f"Учитываю твой ответ «{skin_type} кожа». " if skin_type else ""
         groups = {
             "cleanser": ("boj_cleanser", "roundlab_cleanser", "cosrx_cleanser", "roundlab_birch_cleanser", "roundlab_mugwort_cleanser"),
@@ -255,6 +257,8 @@ class SkincareAgent:
             else:
                 group = None
         if group not in groups:
+            if action == "fallback":
+                return self._finish("Поиск недоступен. Повтори /replace и укажи тип средства.", "unclear", action, case_id)
             return self._finish(
                 "Не поняла, какое средство заменить. Напиши его название или тип шага: умывание, тонер, крем, SPF, масло для снятия макияжа или эссенция/сыворотка.",
                 "unclear", "asked_question", case_id,
@@ -286,7 +290,7 @@ class SkincareAgent:
         session.last_recommendation = "replacement"
         return self._finish(
             f"🔄 Вот три варианта замены. {display_type}Это подбор по каталогу, не проверка индивидуальной переносимости:\n\n{items}\n\nВводи по одному новому средству. 🛍️ Ищи названия на сайте или в приложении «Золотое Яблоко»; наличие проверь в каталоге.",
-            "recommendation", "answered", case_id,
+            "recommendation", action, case_id,
         )
 
     def _concern_result(self, text: str, session: Session, case_id: str) -> AgentResponse:
@@ -339,7 +343,7 @@ class SkincareAgent:
     def _follow_up_answer(self, text: str, session: Session, case_id: str) -> AgentResponse | None:
         value = text.casefold()
         cues = ("после чего", "после умывания", "когда наносить", "как наносить", "как использовать", "с чем использовать", "в каком порядке", "куда наносить", "до крема", "после крема")
-        if not any(cue in value for cue in cues):
+        if not session.last_recommendation or not any(cue in value for cue in cues):
             return None
 
         if session.last_recommendation == "boj_vita_c_serum":
@@ -487,5 +491,16 @@ class SkincareAgent:
             if entry["category"] == "handoff":
                 return state, self._handoff(entry["answer"], "complaint", case_id)
             return state, self._finish(entry["answer"], entry["category"], "answered", case_id)
+        if knowledge.is_care_question(message):
+            if self.researcher and self.researcher.enabled:
+                try:
+                    answer = self.researcher.answer(message)
+                    return state, self._finish(answer, "knowledge_question", "ai_answer", case_id)
+                except GroqError:
+                    pass
+            return state, self._finish(
+                "Сейчас ИИ недоступен. Попробуй позже или открой /routine для базового ухода. "
+                "Если нужен человек, выбери /moderator.", "knowledge_question", "fallback", case_id,
+            )
         return state, self._handoff(knowledge.FAQ[-1]["answer"], "uncertain", case_id)
 
