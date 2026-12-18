@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!run.py
+!verify_journal.py
+!skincare_agent/
+!skincare_agent/*.py
+skincare_agent/__pycache__/
+**/.env*
+**/*.pyc
