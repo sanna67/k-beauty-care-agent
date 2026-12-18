@@ -35,6 +35,23 @@ class GroqError(RuntimeError):
     """Передаём агенту краткий код ошибки без содержимого запроса и ответа."""
 
 
+def product_rows(result: str) -> list:
+    """Отделяем единственный массив от разметки и сносок поиска, не выводя их пользователю."""
+    # Модель иногда добавляет заголовок, ограждение Markdown или ссылки вида [1].
+    # Не выбираем произвольно из нескольких списков и не исправляем повреждённый JSON.
+    start = result.find("[")
+    if not 0 <= start <= 160 or re.search(r"[{}\]]", result[:start]):
+        raise GroqError("invalid_classification")
+    try:
+        rows, end = json.JSONDecoder().raw_decode(result, start)
+    except (ValueError, RecursionError):
+        raise GroqError("invalid_classification") from None
+    tail = result[end:].strip().removeprefix("```").strip()
+    if not re.fullmatch(r"(?:\s*(?:\[\d+\]|【[^】\[\]]{1,100}】))*", tail):
+        raise GroqError("ambiguous_classification")
+    return rows
+
+
 class GroqClient:
     endpoint = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -128,10 +145,7 @@ class GroqClient:
             "и витамин C отнеси к active. Возможные role — " + ", ".join(ROLES),
             json.dumps(data, ensure_ascii=False),
         )
-        try:
-            rows = json.loads(result.removeprefix("```json").removesuffix("```").strip())
-        except (ValueError, RecursionError):
-            raise GroqError("invalid_classification") from None
+        rows = product_rows(result)
         # Сверяем число позиций, чтобы не потерять средство при сопоставлении по порядку.
         if not isinstance(rows, list) or len(rows) != len(items):
             raise GroqError("invalid_count")

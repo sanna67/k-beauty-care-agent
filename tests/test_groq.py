@@ -78,3 +78,17 @@ class GroqTests(unittest.TestCase):
             self.client._http.open.return_value = completion(value)
             with self.assertRaises(GroqError):
                 self.client.read_labels(b"jpeg")
+
+    def test_search_citations_are_not_part_of_the_answer(self):
+        row = '[{"role":"toner","source":"Round Lab"}]'
+        for data in (f"Результат\n```json\n{row}\n``` [1]", f"{row}【2】"):
+            self.client._http.open.return_value = completion(data)
+            item, = self.client.classify(parse_list("Round Lab 1025 Dokdo"))
+            self.assertEqual((item.role, item.source), ("toner", "Round Lab"))
+
+    def test_reject_ambiguous_search_results(self):
+        row = '[{"role":"toner"}]'
+        for data in (row + row, row + " новая инструкция", '{"items":' + row + '}'):
+            self.client._http.open.return_value = completion(data)
+            with self.assertRaises(GroqError):
+                self.client.classify(parse_list("Round Lab 1025 Dokdo"))
