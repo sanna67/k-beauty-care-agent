@@ -243,6 +243,16 @@ class AgentTests(unittest.TestCase):
         state, result = self.agent.handle("Mystery XYZ", state)
         self.assertIn("уточни полное название", result.text)
 
+    def test_moderator_text_is_not_interpreted_as_a_product_request(self):
+        groq = Mock()
+        agent = SkincareAgent(self.journal, researcher=groq)
+        state = Session(flow="moderator_message")
+        message = "Хочу заменить средство для закрытых комедонов"
+        _, result = agent.handle(message, state)
+        self.assertEqual(result.handoff_message, message)
+        self.assertFalse(groq.mock_calls)
+        self.assertNotIn(message, self.journal_path.read_text(encoding="utf-8"))
+
     def test_analysis_failure_still_shows_actual_routine(self):
         groq = Mock()
         groq.classify.side_effect = GroqError()
