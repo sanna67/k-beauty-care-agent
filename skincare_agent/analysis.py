@@ -1,4 +1,4 @@
-"""Conservative product recognition and a shared, deterministic routine layout."""
+"""Определение назначения средств и построение схемы ухода на утро и вечер."""
 
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ ACTIVE = re.compile(r"\b(?:[abp]ha|ретинол|ретиналь|ретино�
 
 def identify(name: str) -> Item:
     value = name.casefold()
+    # Полное название из каталога надёжнее отдельного слова. Например, крем может быть солнцезащитным.
     for product in PRODUCTS.values():
         if product["name"].casefold() in value:
             role = "active" if ACTIVE.search(value) else product["group"]
@@ -66,6 +67,8 @@ def render(items: list[Item]) -> str:
     missing = [ROLES[role] for role in BASE if role not in roles]
     lines.append("\nБаза • " + ("В списке не видно таких шагов — " + ", ".join(missing)
                               if missing else "Все три шага есть в списке."))
+
+    # Номера связывают схему со списком. Несколько средств одной роли показываем как варианты.
     def step(role: str, label: str) -> str:
         matches = [f"№{n}" for n, item in enumerate(items, 1) if item.role == role]
         if matches:
@@ -81,6 +84,7 @@ def render(items: list[Item]) -> str:
     evening = [step("first_cleanse", "снять макияж или стойкий SPF при необходимости"), *steps]
     lines.extend(["\n☀️ Утро • " + " → ".join([*steps, step("sunscreen", "SPF")]),
                   "🌙 Вечер • " + " → ".join(evening)])
+    # Активы обсуждаем отдельно. Без инструкции производителя нельзя назначить им общую частоту.
     if "active" in roles:
         lines.append("\nАктивы • " + step("active", "Вводи по одному") + ". Для начала разделяй ретиноиды, "
                      "отшелушивающие кислоты и витамин C по разным дням. "

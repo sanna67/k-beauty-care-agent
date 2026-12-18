@@ -1,4 +1,4 @@
-"""Optional local Qwen text polisher through Ollama's HTTP API."""
+"""Необязательная правка справочного текста через локальный Ollama. Распознавание фото выполняется отдельно в groq.py."""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ class QwenPolisher:
             answer = result.get("message", {}).get("content", "").strip()
             if not answer or len(answer) > max(1800, len(draft) * 2):
                 return None
+            # Если модель изменила ссылки или их порядок, оставляем исходный ответ.
             if URL_PATTERN.findall(answer) != URL_PATTERN.findall(draft):
                 return None
             return answer

@@ -1,4 +1,4 @@
-"""Small, source-linked product catalog and safe FAQ for the assignment MVP."""
+"""Учебный каталог косметики, справочные ответы и признаки вопросов об уходе."""
 
 from __future__ import annotations
 
@@ -250,8 +250,7 @@ PRODUCTS = {
 }
 
 
-# This starter FAQ is a researched draft, not a substitute for the 15 real
-# questions that the student must collect during interviews for the assignment.
+# Справочные ответы составлены заранее. Реальные вопросы участников опроса собираются отдельно.
 FAQ = [
     {
         "id": "analyze",
@@ -364,7 +363,7 @@ def find_faq(text: str) -> dict | None:
 
 
 def is_care_question(text: str) -> bool:
-    """Keep unknown commands and unrelated conversations out of the external API."""
+    """По ключевым словам отсеиваем посторонние темы и неизвестные команды перед вызовом Groq."""
     value = text.casefold()
     return not value.startswith("/") and any(word in value for word in (
         "spf", "солнцезащит", "ингредиент", "состав", "кож", "уход", "умыва", "крем", "тонер", "тоник", "пилинг", "лиц",

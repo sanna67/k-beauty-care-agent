@@ -1,3 +1,5 @@
+"""Проверяем кнопки и обработку фото на имитации Telegram API без реальных чатов."""
+
 import io
 import json
 import tempfile

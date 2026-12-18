@@ -1,3 +1,5 @@
+"""Проверяем выбор сценария и журнал в отдельной временной папке для каждого теста."""
+
 from __future__ import annotations
 
 import tempfile

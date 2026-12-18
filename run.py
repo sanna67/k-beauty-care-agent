@@ -1,4 +1,4 @@
-"""Start the Telegram bot or a local interactive demo."""
+"""Запуск Telegram-бота или диалога в консоли без подключения к Telegram."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ def run_demo() -> None:
         raise SystemExit("Event journal integrity check failed; run python verify_journal.py first.")
     qwen = QwenPolisher(config.OLLAMA_ENABLED, config.OLLAMA_URL, config.OLLAMA_MODEL, config.OLLAMA_TIMEOUT_SECONDS)
     agent = SkincareAgent(journal, qwen, GroqClient.configured())
+    # В демо один собеседник. В Telegram отдельное состояние хранится для каждого чата.
     session = Session()
     print("Демо. Введите /menu, /analyze, /report или :quit. Переписка не сохраняется в журнал.")
     while True:

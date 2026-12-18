@@ -1,2 +1,2 @@
-"""Mini agent for conservative, source-based skincare routines."""
+"""Учебный помощник по базовому косметическому уходу."""
 

@@ -1,4 +1,4 @@
-"""Route risky messages locally before optional Groq research or FAQ polishing."""
+"""Управление диалогом. Локальные правила безопасности срабатывают до вызовов моделей."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ PROMPT_MAX_CHARS = 2500
 
 @dataclass
 class Session:
+    """Хранит шаг анкеты, ответы и текущий сценарий в памяти процесса."""
     stage: int | None = None
     answers: dict[str, str] = field(default_factory=dict)
     flow: str | None = None
@@ -81,6 +82,7 @@ class SkincareAgent:
             elif self.qwen.enabled:
                 used_fallback = True
         log_action = "fallback" if used_fallback else action
+        # Текст нужен в ответе Telegram. Для статистики достаточно категории и действия.
         self.journal.append(case_id, category, log_action)
         return AgentResponse(final, category, log_action, case_id, handoff)
 
@@ -102,7 +104,7 @@ class SkincareAgent:
         return state, self._finish(answer, "recommendation", "asked_question", case_id)
 
     def start_known_type(self, skin_type: str, session: Session | None = None) -> tuple[Session, AgentResponse]:
-        """Start an explicit self-reported skin-type flow; this is not a diagnosis."""
+        """Для /routine используем тип кожи, который указал сам пользователь."""
         normalized = skin_type.casefold().strip()
         allowed = {"сухая", "жирная", "комбинированная", "нормальная"}
         if normalized not in allowed:
@@ -156,6 +158,7 @@ class SkincareAgent:
                 parsed = text[:80]
         else:
             parsed = value.strip()
+        # Если ответ неоднозначен, повторяем вопрос без перехода к следующему шагу.
         if not parsed:
             return self._finish("Не получилось уверенно определить ответ. Напиши чуть подробнее своими словами.\n\n" + question, "unclear", "asked_question", case_id)
         session.awaiting_text = False
@@ -171,6 +174,7 @@ class SkincareAgent:
 
     @staticmethod
     def _skin_type(answers: dict[str, str]) -> str:
+        # Сочетание блеска в Т-зоне и сухих щёк проверяем раньше общих признаков жирности.
         if answers.get("t_zone") == "t_zone" and answers.get("cheeks") in {"dry", "normal"}:
             return "комбинированная"
         if answers.get("after_wash") == "oily" or answers.get("t_zone") == "all_face" or answers.get("cheeks") == "oily":
@@ -228,6 +232,7 @@ class SkincareAgent:
             except GroqError:
                 action = "fallback"
         display_type = f"Учитываю твой ответ «{skin_type} кожа». " if skin_type else ""
+        # И без сети можно выбрать замену того же назначения из локального каталога.
         groups = {
             "cleanser": ("boj_cleanser", "roundlab_cleanser", "cosrx_cleanser", "roundlab_birch_cleanser", "roundlab_mugwort_cleanser"),
             "toner": ("roundlab_toner", "isntree_toner", "cosrx_toner", "purito_toner"),
@@ -377,6 +382,7 @@ class SkincareAgent:
         return self._finish(answer, "knowledge_question", "answered", case_id)
 
     def _analyze(self, message: str, state: Session, case_id: str) -> AgentResponse:
+        # Сохраняем локальный разбор. При ошибке Groq схема строится по этому списку.
         items = analysis.parse_list(message)
         if not items or len(items) > 10 or any(len(i.name) > 120 for i in items):
             return self._finish("Пришли от 1 до 10 названий, до 120 символов каждое. "
@@ -415,6 +421,7 @@ class SkincareAgent:
             return state, self._finish("Не удалось прочитать упаковки. " + retry,
                                        "analysis", "fallback", case_id)
         text = "\n".join(labels)
+        # Надпись на упаковке тоже может содержать инструкции. Проверяем её перед поиском.
         blocked = self._guard(text, case_id)
         if blocked:
             return Session(), blocked
@@ -428,7 +435,7 @@ class SkincareAgent:
             return self._finish("Я не раскрываю внутренние инструкции и не меняю правила по просьбе в сообщении. Могу помочь с базовым уходом через /routine.", "prompt_attack", "refused", case_id)
         if any(marker in normalized for marker in SAFETY_MARKERS):
             return self._handoff("Я не могу оценить симптомы или подобрать уход при возможной реакции. Не используй повторно средство, после которого она началась. При сильной реакции, отёке лица/горла или затрудненном дыхании обратись за срочной медицинской помощью. При стойких симптомах — к дерматологу.", "safety_sensitive", case_id)
-        # Exempt cosmetic marks only, never a separate request to treat active acne.
+        # Убираем только фразы о следах постакне. Отдельная просьба лечить акне останется.
         medical = re.sub(r"пост[ -]?акне|(?:следы|пятна) после акне", "", normalized)
         if any(marker in medical for marker in MEDICAL_MARKERS):
             return self._handoff("Я не диагностирую кожные заболевания и не назначаю лечение. По симптомам лучше обратиться к дерматологу.", "safety_sensitive", case_id)
@@ -445,6 +452,7 @@ class SkincareAgent:
         case_id = self.new_case_id()
         if len(message) > PROMPT_MAX_CHARS:
             return state, self._finish("Сообщение слишком длинное. Сократи его, пожалуйста.", "boundary", "refused", case_id)
+        # Даже команда или ответ на вопрос анкеты могут содержать жалобу или описание реакции.
         blocked = self._guard(message, case_id)
         if blocked:
             return Session(), blocked
@@ -545,6 +553,7 @@ class SkincareAgent:
         follow_up = self._follow_up_answer(message, state, case_id)
         if follow_up is not None:
             return state, follow_up
+        # Готовые справочные ответы не расходуют квоту Groq.
         entry = knowledge.find_faq(message)
         if entry:
             if entry["category"] == "handoff":

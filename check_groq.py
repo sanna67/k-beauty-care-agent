@@ -1,4 +1,4 @@
-"""Opt-in live checks. No Telegram, user content, journal or provider payloads."""
+"""Проверка реальных запросов к Groq на примерах без личных данных."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ def main() -> int:
         print("SKIP — Groq credentials or text model missing")
         return 2
     try:
+        # Проверка не должна увеличивать счётчики рабочего журнала.
         with TemporaryDirectory() as tmp:
             journal = HashJournal(Path(tmp) / "events.jsonl")
             agent = SkincareAgent(journal, researcher=client)

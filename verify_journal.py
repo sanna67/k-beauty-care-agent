@@ -1,4 +1,4 @@
-"""Verify the event journal and print a concise result."""
+"""Проверка цепочки событий. Код выхода 1 означает, что целостность нарушена."""
 
 from skincare_agent import config
 from skincare_agent.journal import HashJournal

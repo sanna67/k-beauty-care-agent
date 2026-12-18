@@ -1,4 +1,4 @@
-"""Long-polling Telegram adapter using only urllib."""
+"""Обмен с Telegram Bot API через длительный опрос сервера (long polling)."""
 
 from __future__ import annotations
 
@@ -135,7 +135,7 @@ MAX_PHOTO_BYTES = 3_000_000
 
 
 class TelegramHTTPError(RuntimeError):
-    """Report only the method, HTTP status, and a known conflict label."""
+    """Только метод, код HTTP и известная причина конфликта без приватных данных."""
 
 
 def telegram_http_error(method: str, error: HTTPError) -> TelegramHTTPError:
@@ -173,6 +173,7 @@ class TelegramAPI:
         return result["result"]
 
     def download_photo(self, sizes: list[dict]) -> bytes:
+        # Telegram даёт несколько размеров одного снимка. Берём самый чёткий в пределах лимита.
         candidates = [p for p in sizes if p.get("file_size", 0) <= MAX_PHOTO_BYTES]
         if not candidates:
             raise ValueError("Photo too large")
@@ -185,6 +186,7 @@ class TelegramAPI:
             if meta.get("file_size", 0) > MAX_PHOTO_BYTES:
                 raise ValueError("Photo too large")
             with self._http.open(self._files + path, timeout=15) as response:
+                # Лишний байт покажет превышение лимита даже при неверном размере в ответе getFile.
                 image = response.read(MAX_PHOTO_BYTES + 1)
         except (HTTPException, OSError, LookupError, TypeError, ValueError, RuntimeError):
             raise ValueError("Photo unavailable") from None
@@ -217,12 +219,13 @@ def run_bot() -> None:
         detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
         print(f"Telegram description update failed ({detail}); set it via @BotFather /setdescription if needed.")
     sessions: dict[int, Session] = {}
-    handoffs: dict[str, int] = {}  # RAM only; never written to the event log.
+    handoffs: dict[str, int] = {}  # Связь номера обращения с чатом существует до перезапуска.
     offset = None
     print(f"Bot started. Groq: {'enabled' if researcher.enabled else 'not configured'}. Event log stores no message text or Telegram IDs.")
 
     def dispatch(chat_id: int, text: str, photos: list[dict] | None = None) -> None:
         session = sessions.setdefault(chat_id, Session())
+        # Загрузка отложена до проверки подписи и доступности распознавания в агенте.
         if photos:
             session, result = agent.handle_photo(lambda: api.download_photo(photos), text, session)
         else:
@@ -244,6 +247,7 @@ def run_bot() -> None:
                 request["offset"] = offset
             updates = api.call("getUpdates", request)
             for update in updates:
+                # При следующем запросе Telegram вернёт обновления после этого номера.
                 offset = update["update_id"] + 1
                 callback = update.get("callback_query")
                 if callback:
@@ -314,7 +318,7 @@ def run_bot() -> None:
                     continue
                 dispatch(chat_id, text)
         except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
-            # Do not print exception payloads: API errors can include user-supplied data.
+            # В журнал попадают только тип ошибки и безопасная диагностика HTTP.
             detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
             print(f"Telegram connection error ({detail}); retrying in 3 seconds.")
             time.sleep(3)

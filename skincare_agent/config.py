@@ -1,4 +1,4 @@
-"""Configuration with a small .env reader and no third-party dependencies."""
+"""Загрузка настроек бота и моделей из окружения и локального файла."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ DATA_DIR = ROOT / "data"
 
 
 def load_dotenv(path: Path | None = None) -> None:
-    """Load simple KEY=value lines without overriding the process environment."""
+    """Настройки процесса имеют приоритет над локальными значениями."""
     env_path = path or ROOT / ".env"
     if not env_path.exists():
         return
@@ -35,7 +35,7 @@ try:
 except ValueError:
     OLLAMA_TIMEOUT_SECONDS = 7.0
 
-# Groq chat completions. Never send credentials to a configurable host.
+# Модели можно менять независимо. Адрес API фиксирован в клиенте Groq.
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b").strip()

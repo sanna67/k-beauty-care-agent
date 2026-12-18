@@ -1,4 +1,4 @@
-"""Append-only SHA-256 chained event journal without message/user fields."""
+"""Журнал обезличенных событий с проверкой цепочки хэшей SHA-256."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ ZERO_HASH = "0" * 64
 
 
 def _canonical(value: dict[str, Any]) -> bytes:
+    # Для одинаковых полей порядок ключей и пробелы должны совпадать при записи и проверке.
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
@@ -37,6 +38,7 @@ class HashJournal:
         count = 0
         try:
             for index, record in enumerate(self._records(), start=1):
+                # Сначала сверяем связь с предыдущим событием, затем хэш самой записи.
                 if record.get("prev_hash") != previous:
                     return {"ok": False, "records": count, "broken_at": index}
                 payload = {key: value for key, value in record.items() if key != "hash"}
@@ -54,6 +56,7 @@ class HashJournal:
             raise ValueError("The event journal failed verification; refusing to append.")
         records = self._records()
         previous = records[-1]["hash"] if records else ZERO_HASH
+        # В журнал попадают только технические поля и случайный номер обращения.
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "case_id": case_id,
