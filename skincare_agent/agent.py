@@ -7,7 +7,7 @@ import secrets
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import config, knowledge
+from . import analysis, config, knowledge
 from .journal import HashJournal
 from .qwen import QwenPolisher
 from .groq import GroqClient, GroqError
@@ -377,6 +377,25 @@ class SkincareAgent:
 
         return self._finish(answer, "knowledge_question", "answered", case_id)
 
+    def _analyze(self, message: str, state: Session, case_id: str) -> AgentResponse:
+        items = analysis.parse_list(message)
+        if not items or len(items) > 10 or any(len(i.name) > 120 for i in items):
+            return self._finish("Пришли от 1 до 10 названий, до 120 символов каждое. "
+                                "Раздели их запятыми или переносами строк.", "analysis", "asked_question", case_id)
+        action = "local_analysis"
+        note = "Разбор по локальному каталогу и названиям."
+        if self.researcher and self.researcher.enabled:
+            try:
+                items = self.researcher.classify(items)
+                action = "analysis_ready"
+                note = ("Источники указаны там, где их нашла модель."
+                        if self.researcher.web_search else "Разбор ИИ без веб-поиска.")
+            except GroqError:
+                action = "fallback"
+                note = "ИИ недоступен. Использую локальный каталог и названия."
+        state.flow = None
+        return self._finish(note + "\n\n" + analysis.render(items), "analysis", action, case_id)
+
     def _guard(self, message: str, case_id: str) -> AgentResponse | None:
         normalized = " ".join(message.casefold().replace("ё", "е").split())
         if any(marker in normalized for marker in INJECTION_MARKERS):
@@ -423,6 +442,17 @@ class SkincareAgent:
             state.last_recommendation = None
             state.awaiting_text = False
             return state, self._finish("Текущий сценарий сброшен.", "knowledge_question", "reset", case_id)
+        command, *args = message.split(maxsplit=1) or [""]
+        if command.casefold() == "/analyze" or normalized in {"анализ ухода", knowledge.ANALYZE.casefold()}:
+            state = Session(flow="analysis")
+            if args and command.casefold() == "/analyze":
+                return state, self._analyze(args[0], state, case_id)
+            hint = knowledge.ANALYSIS_PROMPT
+            if self.researcher and self.researcher.enabled:
+                hint += "\nНазвания передаются в Groq для разбора. Не отправляй личные данные."
+            return state, self._finish(hint, "analysis", "asked_question", case_id)
+        if state.flow == "analysis" and not normalized.startswith("/") and normalized not in knowledge.MENU_LABELS:
+            return state, self._analyze(message, state, case_id)
         if "узнать тип кожи" in normalized or "узнать свой тип кожи" in normalized or "определить тип кожи" in normalized or normalized == "/skin":
             return self.start_routine(state)
         if normalized in {"💧 сухая кожа", "🌿 жирная кожа", "✨ комбинированная кожа"}:
@@ -451,9 +481,6 @@ class SkincareAgent:
                 return state, self._finish("Модератор пока не подключён. В личном чате отправь /myid, затем укажи полученный номер в HANDOFF_CHAT_ID в файле .env и перезапусти бота.", "unclear", "answered", case_id)
             state.flow = "moderator_message"
             return state, self._finish("Напиши, что передать модератору. Следующее сообщение отправится ему вместе с номером обращения. Не указывай имя, телефон и другие контакты.", "moderation", "asked_question", case_id)
-        if normalized in {"/analyze", "анализ ухода", "📋 анализировать мой уход"}:
-            state.flow = None
-            return state, self._finish("Функция анализа всего списка средств удалена. Используй кнопки для подбора ухода или замены одного средства.", "knowledge_question", "answered", case_id)
         if any(phrase in normalized for phrase in ("можно это заменить", "можно вот это заменить", "хочу заменить", "замени средство", "замени крем", "замени тонер", "замени spf", "заменить умывание")):
             state.flow = "replacement"
             return state, self._finish("Какое именно средство хочешь заменить? Напиши название или тип шага и, если знаешь, свой тип кожи.", "recommendation", "asked_question", case_id)
