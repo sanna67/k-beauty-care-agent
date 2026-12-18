@@ -232,6 +232,9 @@ class AgentTests(unittest.TestCase):
         self.assertIsNone(state.flow)
         for text in ("каталог", "Утро", "Вечер", "защита от солнца", "разным дням", "упаковке"):
             self.assertIn(text, result.text)
+        self.assertIn("умывание (№1)", result.text)
+        self.assertIn("увлажняющий крем (№2)", result.text)
+        self.assertIn("SPF (добавить)", result.text)
         self.assertNotIn("COSRX", self.journal_path.read_text(encoding="utf-8"))
 
     def test_unknown_and_excess_products_do_not_generate_claims(self):
