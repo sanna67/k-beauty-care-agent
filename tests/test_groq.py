@@ -66,6 +66,7 @@ class GroqTests(unittest.TestCase):
         self.assertEqual(self.client.read_labels(b"jpeg"), ["Dokdo Cream"])
         payload = self.payload()
         self.assertEqual(payload["model"], self.client.vision_model)
+        self.assertEqual(payload["temperature"], 0)
         self.assertNotIn("tools", payload)
         part = payload["messages"][1]["content"][1]
         self.assertEqual(part["image_url"]["url"], "data:image/jpeg;base64,anBlZw==")
