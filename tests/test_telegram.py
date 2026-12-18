@@ -88,3 +88,47 @@ class TelegramTests(unittest.TestCase):
             self.api._http.open.return_value = io.BytesIO(data)
             with self.assertRaises(ValueError):
                 self.api.download_photo(sizes)
+
+
+class PollTests(unittest.TestCase):
+    def test_recovery_keeps_offset_and_redacts_errors(self):
+        from unittest.mock import patch, call
+        from skincare_agent.telegram_bot import poll_updates
+        api = Mock()
+        api.call.side_effect = [
+            [{"update_id": 4}], TimeoutError("private"), OSError("private"),
+            [None, {"update_id": 4}, {"update_id": 5}], TimeoutError(), [{"update_id": 6}],
+        ]
+        with patch("time.sleep") as sleep, patch("builtins.print") as log:
+            updates = poll_updates(api)
+            self.assertEqual([next(updates)["update_id"] for _ in range(3)], [4, 5, 6])
+        self.assertEqual(sleep.call_args_list, [call(3), call(6), call(3)])
+        self.assertEqual(api.call.call_args_list[3].args[1]["offset"], 5)
+        self.assertNotIn("private", str(log.call_args_list))
+        self.assertIn("Telegram polling OK", str(log.call_args_list))
+
+    def test_conflict_and_auth_errors_have_no_addresses(self):
+        from urllib.error import HTTPError
+        from skincare_agent.telegram_bot import telegram_http_error
+        for code, reason, label in ((401, "private", "check bot token"),
+                                    (409, "webhook is active private", "active webhook"),
+                                    (409, "other getUpdates request private", "another polling process")):
+            body = io.BytesIO(json.dumps({"description": reason}).encode())
+            with HTTPError("private", code, "private", {}, body) as exc:
+                error = telegram_http_error("getUpdates", exc)
+            self.assertIn(label, str(error))
+            self.assertNotIn("private", str(error))
+
+    def test_poll_respects_telegram_limit(self):
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        from skincare_agent.telegram_bot import poll_updates
+        api = TelegramAPI("placeholder")
+        api._http = Mock()
+        api._http.open.side_effect = [
+            HTTPError("private", 429, "private", {}, io.BytesIO(b'{"parameters":{"retry_after":33}}')),
+            io.BytesIO(b'{"ok":true,"result":[{"update_id":1}]}'),
+        ]
+        with patch("time.sleep") as sleep, patch("builtins.print"):
+            self.assertEqual(next(poll_updates(api))["update_id"], 1)
+        sleep.assert_called_once_with(33)

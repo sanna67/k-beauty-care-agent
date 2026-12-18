@@ -137,9 +137,13 @@ MAX_PHOTO_BYTES = 3_000_000
 class TelegramHTTPError(RuntimeError):
     """Только метод, код HTTP и известная причина конфликта без приватных данных."""
 
+    retry_after = 0
+
 
 def telegram_http_error(method: str, error: HTTPError) -> TelegramHTTPError:
     label = ""
+    if error.code == 401:
+        label = " (check bot token)"
     if method == "getUpdates" and error.code == 409:
         try:
             description = json.loads(error.read(4096)).get("description", "")
@@ -150,7 +154,15 @@ def telegram_http_error(method: str, error: HTTPError) -> TelegramHTTPError:
                     label = " (another polling process)"
         except (AttributeError, HTTPException, OSError, ValueError):
             pass
-    return TelegramHTTPError(f"Telegram {method} returned HTTP {error.code}{label}")
+    failure = TelegramHTTPError(f"Telegram {method} returned HTTP {error.code}{label}")
+    if error.code == 429:
+        try:
+            seconds = json.loads(error.read(4096))["parameters"]["retry_after"]
+            if type(seconds) is int and seconds > 0:
+                failure.retry_after = seconds
+        except (LookupError, TypeError, HTTPException, OSError, ValueError):
+            pass
+    return failure
 
 
 class TelegramAPI:
@@ -168,7 +180,7 @@ class TelegramAPI:
         except HTTPError as exc:
             with exc:
                 raise telegram_http_error(method, exc) from None
-        if not result.get("ok"):
+        if not isinstance(result, dict) or not result.get("ok"):
             raise RuntimeError("Telegram API rejected a request")
         return result["result"]
 
@@ -201,6 +213,44 @@ class TelegramAPI:
         return self.call("sendMessage", payload)
 
 
+TRANSPORT_ERRORS = (HTTPException, OSError, RuntimeError, ValueError, LookupError, TypeError, AttributeError)
+
+
+def poll_updates(api: TelegramAPI):
+    """Продолжаем опрос после сетевого сбоя и подтверждаем только уже обработанные события."""
+    offset = None
+    delay = 3
+    last_ok = None
+    while True:
+        request = {"timeout": 20, "allowed_updates": ["message", "callback_query"]}
+        if offset is not None:
+            request["offset"] = offset
+        try:
+            updates = api.call("getUpdates", request)
+            if not isinstance(updates, list):
+                raise ValueError("Invalid updates")
+        except TRANSPORT_ERRORS as exc:
+            detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
+            wait = max(delay, exc.retry_after) if isinstance(exc, TelegramHTTPError) else delay
+            print(f"Telegram polling failed ({detail}). Retry in {wait} s.")
+            time.sleep(wait)
+            delay = min(60, delay * 2)
+            last_ok = None
+            continue
+        delay = 3
+        now = time.monotonic()
+        if last_ok is None or now - last_ok >= 900:
+            print("Telegram polling OK")
+            last_ok = now
+        for update in updates:
+            if not isinstance(update, dict) or type(update.get("update_id")) is not int:
+                continue
+            if offset is not None and update["update_id"] < offset:
+                continue
+            yield update
+            offset = update["update_id"] + 1
+
+
 def run_bot() -> None:
     if not config.TELEGRAM_BOT_TOKEN:
         raise SystemExit("TELEGRAM_BOT_TOKEN is empty. Copy .env.example to .env and add the token from @BotFather.")
@@ -220,8 +270,7 @@ def run_bot() -> None:
         print(f"Telegram description update failed ({detail}); set it via @BotFather /setdescription if needed.")
     sessions: dict[int, Session] = {}
     handoffs: dict[str, int] = {}  # Связь номера обращения с чатом существует до перезапуска.
-    offset = None
-    print(f"Bot started. Groq: {'enabled' if researcher.enabled else 'not configured'}. Event log stores no message text or Telegram IDs.")
+    print(f"Bot process started. Groq: {'enabled' if researcher.enabled else 'not configured'}. Event log stores no message text or Telegram IDs.")
 
     def dispatch(chat_id: int, text: str, photos: list[dict] | None = None) -> None:
         session = sessions.setdefault(chat_id, Session())
@@ -240,86 +289,84 @@ def run_bot() -> None:
                 "text": f"Новое обращение {result.case_id}: категория {result.category}.{context}\n\nОтветить пользователю: /reply {result.case_id} ваш текст",
             })
 
-    while True:
+    for update in poll_updates(api):
         try:
-            request = {"timeout": 20}
-            if offset is not None:
-                request["offset"] = offset
-            updates = api.call("getUpdates", request)
-            for update in updates:
-                # При следующем запросе Telegram вернёт обновления после этого номера.
-                offset = update["update_id"] + 1
-                callback = update.get("callback_query")
-                if callback:
-                    callback_message = callback.get("message", {})
-                    callback_chat = callback_message.get("chat", {})
-                    chat_id = callback_chat.get("id")
-                    if not chat_id or callback_chat.get("type") != "private":
-                        continue
+            callback = update.get("callback_query")
+            if callback:
+                callback_message = callback.get("message", {})
+                callback_chat = callback_message.get("chat", {})
+                chat_id = callback_chat.get("id")
+                if not chat_id or callback_chat.get("type") != "private":
+                    continue
+                try:
                     api.call("answerCallbackQuery", {"callback_query_id": callback["id"]})
-                    if callback.get("data") == "q_other":
-                        session = sessions.setdefault(chat_id, Session())
-                        if session.stage is not None:
-                            session.awaiting_text = True
-                            sessions[chat_id] = session
-                            try:
-                                api.call("editMessageReplyMarkup", {
-                                    "chat_id": chat_id,
-                                    "message_id": callback_message.get("message_id"),
-                                    "reply_markup": {"inline_keyboard": []},
-                                })
-                            except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError):
-                                pass
-                            api.send_user_message(
-                                chat_id,
-                                "Напиши свой вариант текстом — я учту его в ответах анкеты.",
-                                MAIN_KEYBOARD,
-                            )
-                        continue
-                    data = callback.get("data", "")
+                except TRANSPORT_ERRORS:
+                    # Telegram может уже закрыть уведомление, пока бот обрабатывал фото.
+                    pass
+                if callback.get("data") == "q_other":
                     session = sessions.setdefault(chat_id, Session())
-                    if data.startswith("q") and (session.stage is None or not data.startswith(f"q{session.stage + 1}_")):
-                        continue
-                    if data.startswith("skin_") and session.flow != "routine_type":
-                        continue
-                    callback_text = CALLBACK_TEXT.get(data)
-                    if callback_text:
-                        dispatch(chat_id, callback_text)
+                    if session.stage is not None:
+                        session.awaiting_text = True
+                        sessions[chat_id] = session
+                        try:
+                            api.call("editMessageReplyMarkup", {
+                                "chat_id": chat_id,
+                                "message_id": callback_message.get("message_id"),
+                                "reply_markup": {"inline_keyboard": []},
+                            })
+                        except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError):
+                            pass
+                        api.send_user_message(
+                            chat_id,
+                            "Напиши свой вариант текстом — я учту его в ответах анкеты.",
+                            MAIN_KEYBOARD,
+                        )
                     continue
+                data = callback.get("data", "")
+                session = sessions.setdefault(chat_id, Session())
+                if data.startswith("q") and (session.stage is None or not data.startswith(f"q{session.stage + 1}_")):
+                    continue
+                if data.startswith("skin_") and session.flow != "routine_type":
+                    continue
+                callback_text = CALLBACK_TEXT.get(data)
+                if callback_text:
+                    dispatch(chat_id, callback_text)
+                continue
 
-                message = update.get("message", {})
-                chat = message.get("chat", {})
-                sender = message.get("from", {})
-                chat_id = chat.get("id")
-                sender_id = str(sender.get("id", ""))
-                text = message.get("text", "")
-                if not chat_id or chat.get("type") != "private":
-                    continue
-                if text.strip().casefold() == "/myid":
-                    api.send_user_message(
-                        chat_id,
-                        f"ID этого личного чата: {chat_id}. Чтобы подключить себя модератором, впиши это число после HANDOFF_CHAT_ID= в локальном файле .env, сохрани его и перезапусти бота в PyCharm. Не отправляй сюда токены.",
-                        MAIN_KEYBOARD,
-                    )
-                    continue
-                if message.get("photo"):
-                    dispatch(chat_id, message.get("caption", ""), message["photo"])
-                    continue
-                if not text:
-                    continue
-                if config.HANDOFF_CHAT_ID and sender_id == config.HANDOFF_CHAT_ID and text.startswith("/reply "):
-                    parts = text.split(" ", 2)
-                    if len(parts) == 3 and parts[1] in handoffs:
-                        target_chat = handoffs.pop(parts[1])
-                        api.send_user_message(target_chat, f"Ответ специалиста по обращению {parts[1]}:\n{parts[2]}", MAIN_KEYBOARD)
-                        api.send_user_message(chat_id, "Ответ отправлен.", MAIN_KEYBOARD)
-                    else:
-                        api.send_user_message(chat_id, "Формат: /reply CASE-ID текст. ID действует до перезапуска бота.", MAIN_KEYBOARD)
-                    continue
-                dispatch(chat_id, text)
-        except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
-            # В журнал попадают только тип ошибки и безопасная диагностика HTTP.
+            message = update.get("message", {})
+            chat = message.get("chat", {})
+            sender = message.get("from", {})
+            chat_id = chat.get("id")
+            sender_id = str(sender.get("id", ""))
+            text = message.get("text", "")
+            if not chat_id or chat.get("type") != "private":
+                continue
+            if text.strip().casefold() == "/myid":
+                api.send_user_message(
+                    chat_id,
+                    f"ID этого личного чата: {chat_id}. Чтобы подключить себя модератором, впиши это число после HANDOFF_CHAT_ID= в локальном файле .env, сохрани его и перезапусти бота в PyCharm. Не отправляй сюда токены.",
+                    MAIN_KEYBOARD,
+                )
+                continue
+            if message.get("photo"):
+                dispatch(chat_id, message.get("caption", ""), message["photo"])
+                continue
+            if not text:
+                if any(key in message for key in ("document", "voice", "video", "sticker", "audio")):
+                    api.send_user_message(chat_id, "Пришли названия средств текстом или выбери /analyze и отправь фото упаковки как изображение.", MAIN_KEYBOARD)
+                continue
+            if config.HANDOFF_CHAT_ID and sender_id == config.HANDOFF_CHAT_ID and text.startswith("/reply "):
+                parts = text.split(" ", 2)
+                if len(parts) == 3 and parts[1] in handoffs:
+                    target_chat = handoffs[parts[1]]
+                    api.send_user_message(target_chat, f"Ответ специалиста по обращению {parts[1]}:\n{parts[2]}", MAIN_KEYBOARD)
+                    del handoffs[parts[1]]
+                    api.send_user_message(chat_id, "Ответ отправлен.", MAIN_KEYBOARD)
+                else:
+                    api.send_user_message(chat_id, "Формат: /reply CASE-ID текст. ID действует до перезапуска бота.", MAIN_KEYBOARD)
+                continue
+            dispatch(chat_id, text)
+        except TRANSPORT_ERRORS as exc:
+            # Сбой доставки в один чат не должен прерывать обработку других чатов.
             detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
-            print(f"Telegram connection error ({detail}); retrying in 3 seconds.")
-            time.sleep(3)
-
+            print(f"Telegram update failed ({detail}).")
