@@ -8,3 +8,5 @@
 skincare_agent/__pycache__/
 **/.env*
 **/*.pyc
+!assets/
+!assets/cover.jpg

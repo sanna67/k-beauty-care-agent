@@ -459,9 +459,10 @@ class SkincareAgent:
         normalized = message.casefold()
         if normalized in {"/start", "/help", "/menu", "🏠 меню"}:
             state = Session()
-            reply = "🏠 Главное меню\n/skin — анкета из четырёх вопросов\n/routine — уход по типу кожи\n/analyze — разбор твоих средств\n/replace — три замены\n/moderator — помощь человека\n\nМожно задать вопрос об уходе своими словами. Не указывай личные данные."
+            reply = knowledge.WELCOME if normalized == "/start" else knowledge.MENU
+            reply += "\n\nНе отправляй личные данные."
             if self.researcher and self.researcher.enabled:
-                reply += "\nВопросы вне FAQ и названия средств могут передаваться в Groq."
+                reply += " Вопросы вне FAQ и названия средств могут передаваться в Groq."
             return state, self._finish(reply, "knowledge_question", "menu", case_id)
         if normalized == "/report":
             report = self.journal.report()
@@ -482,7 +483,7 @@ class SkincareAgent:
                 return state, self._analyze(args[0], state, case_id)
             hint = knowledge.ANALYSIS_PROMPT
             if self.researcher and self.researcher.enabled:
-                hint += "\nНазвания передаются в Groq для разбора. Не отправляй личные данные."
+                hint += "\n\nНазвания передаются в Groq для разбора. Не отправляй личные данные."
                 if self.researcher.vision_enabled:
                     hint += "\n📷 Можно отправить одно фото упаковок без лица. Фото тоже получит Groq."
             return state, self._finish(hint, "analysis", "asked_question", case_id)

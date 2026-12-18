@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import time
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
@@ -22,15 +23,32 @@ MAIN_KEYBOARD = {
         [{"text": knowledge.ANALYZE}],
         [{"text": "🙋 Позвать модератора"}, {"text": "🏠 Меню"}],
     ],
+    "input_field_placeholder": "Задай вопрос об уходе…",
     "resize_keyboard": True,
     "is_persistent": True,
 }
 
+BOT_SHORT_DESCRIPTION = "🌸 Корейский уход за кожей. Разбор средств по списку и фото, подбор ухода на утро и вечер."
 BOT_DESCRIPTION = (
-    "Seoul Glow Care помогает определить тип кожи и подобрать базовый утренний и вечерний уход. "
-    "Команда /analyze разбирает список средств. Для фото упаковок сначала открой /analyze. "
-    "Бот даёт косметические рекомендации, не ставит диагнозы и не лечит акне."
+    "🌸 Seoul Glow Care\n\n"
+    "Что нанести утром, а что оставить на вечер? Помогу разобраться в твоих средствах "
+    "и собрать уход по типу кожи.\n\n"
+    "Нажми «Запустить». В /analyze можно прислать список или фото упаковок без лица.\n\n"
+    "Советы касаются только косметики. Я не ставлю диагнозы и не назначаю лечение."
 )
+BOT_COMMANDS = [
+    {"command": name, "description": label}
+    for name, label in (
+        ("menu", "🌸 Главное меню"),
+        ("analyze", "📋 Разобрать список или фото средств"),
+        ("skin", "🔎 Определить тип кожи за 4 вопроса"),
+        ("routine", "🧴 Подобрать уход на утро и вечер"),
+        ("replace", "🔄 Найти замену средству"),
+        ("moderator", "🙋 Позвать модератора"),
+        ("report", "📊 Посмотреть статистику и проверку журнала"),
+    )
+]
+
 
 QUESTION_KEYBOARDS = {
     0: {"inline_keyboard": [
@@ -173,7 +191,22 @@ class TelegramAPI:
 
     def call(self, method: str, payload: dict):
         body = json.dumps(payload).encode("utf-8")
-        request = Request(self.base + method, data=body, headers={"Content-Type": "application/json"})
+        return self._post(method, body, "application/json")
+
+    def upload_jpeg(self, method: str, payload: dict, image: bytes):
+        # Вложение передаётся напрямую в Telegram без публичного URL и без стороннего хранилища.
+        boundary = secrets.token_hex(18)
+        parts = []
+        for name, value in payload.items():
+            field = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{field}\r\n'.encode())
+        parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="image"; '
+                      'filename="seoul.jpg"\r\nContent-Type: image/jpeg\r\n\r\n').encode())
+        parts.extend([image, f"\r\n--{boundary}--\r\n".encode()])
+        return self._post(method, b"".join(parts), f"multipart/form-data; boundary={boundary}")
+
+    def _post(self, method: str, body: bytes, content_type: str):
+        request = Request(self.base + method, data=body, headers={"Content-Type": content_type})
         try:
             with self._http.open(request, timeout=35) as response:
                 result = json.loads(response.read().decode("utf-8"))
@@ -263,6 +296,37 @@ def restore_polling(api: TelegramAPI, expected_username: str) -> None:
         print("Telegram webhook removed for polling. Queue preserved.")
 
 
+def configure_profile(api: TelegramAPI) -> None:
+    # Независимые настройки. Ошибка одной из них не останавливает опрос и остальные обновления.
+    for method, payload in (
+        ("setMyDescription", {"description": BOT_DESCRIPTION}),
+        ("setMyShortDescription", {"short_description": BOT_SHORT_DESCRIPTION}),
+        ("setMyCommands", {"commands": BOT_COMMANDS, "scope": {"type": "all_private_chats"}}),
+    ):
+        try:
+            api.call(method, payload)
+        except TRANSPORT_ERRORS as exc:
+            detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
+            print(f"Telegram {method} failed ({detail}).")
+
+
+def send_reply(api: TelegramAPI, chat_id: int, text: str, session: Session, result) -> None:
+    markup = menu_for_session(session, result)
+    # Отправляем обложку только при явном старте после проверок безопасности в агенте.
+    if text.strip().casefold() == "/start" and result.action == "menu":
+        try:
+            image = (config.ROOT / "assets" / "cover.jpg").read_bytes()
+            api.upload_jpeg("sendPhoto", {
+                "chat_id": chat_id, "photo": "attach://image",
+                "caption": result.text, "reply_markup": markup,
+            }, image)
+            return
+        except TRANSPORT_ERRORS:
+            # При недоступной картинке пользователю остаются текст и все кнопки.
+            print("Telegram welcome image unavailable.")
+    api.send_user_message(chat_id, result.text, markup)
+
+
 def run_bot() -> None:
     if not config.TELEGRAM_BOT_TOKEN:
         raise SystemExit("TELEGRAM_BOT_TOKEN is empty. Copy .env.example to .env and add the token from @BotFather.")
@@ -283,12 +347,7 @@ def run_bot() -> None:
                 detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
                 print(f"Telegram setup failed ({detail}).")
                 time.sleep(max(30, exc.retry_after) if isinstance(exc, TelegramHTTPError) else 30)
-    try:
-        api.call("setMyDescription", {"description": BOT_DESCRIPTION})
-        print("Telegram start description updated.")
-    except (HTTPException, URLError, TimeoutError, OSError, RuntimeError, ValueError, KeyError) as exc:
-        detail = str(exc) if isinstance(exc, TelegramHTTPError) else type(exc).__name__
-        print(f"Telegram description update failed ({detail}); set it via @BotFather /setdescription if needed.")
+    configure_profile(api)
     sessions: dict[int, Session] = {}
     handoffs: dict[str, int] = {}  # Связь номера обращения с чатом существует до перезапуска.
     print(f"Bot process started. Groq: {'enabled' if researcher.enabled else 'not configured'}. Event log stores no message text or Telegram IDs.")
@@ -301,7 +360,7 @@ def run_bot() -> None:
         else:
             session, result = agent.handle(text, session)
         sessions[chat_id] = session
-        api.send_user_message(chat_id, result.text, menu_for_session(session, result))
+        send_reply(api, chat_id, text, session, result)
         if result.handoff and config.HANDOFF_CHAT_ID:
             handoffs[result.case_id] = chat_id
             context = f"\nСообщение пользователя, переданное после явного запроса модератора:\n{result.handoff_message}" if result.handoff_message else ""
