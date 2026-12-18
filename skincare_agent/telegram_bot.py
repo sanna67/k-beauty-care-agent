@@ -13,6 +13,17 @@ from .journal import HashJournal
 from .qwen import QwenPolisher
 
 
+MAIN_KEYBOARD = {
+    "keyboard": [
+        [{"text": "🔎 Узнать тип кожи"}, {"text": "🧴 Подобрать уход"}],
+        [{"text": "📋 Анализировать мой уход"}, {"text": "🔄 Заменить средство"}],
+        [{"text": "🙋 Позвать модератора"}],
+    ],
+    "resize_keyboard": True,
+    "is_persistent": True,
+}
+
+
 class TelegramAPI:
     def __init__(self, token: str):
         self.base = f"https://api.telegram.org/bot{token}/"
@@ -55,21 +66,30 @@ def run_bot() -> None:
                 chat_id = chat.get("id")
                 sender_id = str(sender.get("id", ""))
                 text = message.get("text", "")
-                if not chat_id or not text:
+                if not chat_id:
+                    continue
+                if message.get("photo"):
+                    api.call("sendMessage", {
+                        "chat_id": chat_id,
+                        "text": "Фото не анализирую. Напиши текстом названия средств и, если знаешь, свой тип кожи.",
+                        "reply_markup": MAIN_KEYBOARD,
+                    })
+                    continue
+                if not text:
                     continue
                 if config.HANDOFF_CHAT_ID and sender_id == config.HANDOFF_CHAT_ID and text.startswith("/reply "):
                     parts = text.split(" ", 2)
                     if len(parts) == 3 and parts[1] in handoffs:
                         target_chat = handoffs.pop(parts[1])
-                        api.call("sendMessage", {"chat_id": target_chat, "text": f"Ответ специалиста по обращению {parts[1]}:\n{parts[2]}"})
-                        api.call("sendMessage", {"chat_id": chat_id, "text": "Ответ отправлен."})
+                        api.call("sendMessage", {"chat_id": target_chat, "text": f"Ответ специалиста по обращению {parts[1]}:\n{parts[2]}", "reply_markup": MAIN_KEYBOARD})
+                        api.call("sendMessage", {"chat_id": chat_id, "text": "Ответ отправлен.", "reply_markup": MAIN_KEYBOARD})
                     else:
-                        api.call("sendMessage", {"chat_id": chat_id, "text": "Формат: /reply CASE-ID текст. ID действует до перезапуска бота."})
+                        api.call("sendMessage", {"chat_id": chat_id, "text": "Формат: /reply CASE-ID текст. ID действует до перезапуска бота.", "reply_markup": MAIN_KEYBOARD})
                     continue
                 session = sessions.setdefault(chat_id, Session())
                 session, result = agent.handle(text, session)
                 sessions[chat_id] = session
-                api.call("sendMessage", {"chat_id": chat_id, "text": result.text, "disable_web_page_preview": True})
+                api.call("sendMessage", {"chat_id": chat_id, "text": result.text, "disable_web_page_preview": True, "reply_markup": MAIN_KEYBOARD})
                 if result.handoff and config.HANDOFF_CHAT_ID:
                     handoffs[result.case_id] = chat_id
                     api.call("sendMessage", {
