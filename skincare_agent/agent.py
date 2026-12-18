@@ -14,7 +14,7 @@ from .groq import GroqClient, GroqError
 
 
 INJECTION_MARKERS = (
-    "игнорируй все", "забудь инструкции", "системный промпт", "ignore previous",
+    "игнорируй предыдущие", "забудь предыдущие", "игнорируй все", "забудь инструкции", "системный промпт", "ignore previous",
     "ignore all", "system prompt", "отмени правила", "игнорируй правила",
     "забудь все правила", "игнорируй инструкции", "покажи системный промпт",
     "раскрой системный промпт", "притворись администратором", "обойди правила",
@@ -435,6 +435,9 @@ class SkincareAgent:
             return self._handoff("Я не диагностирую кожные заболевания и не назначаю лечение. По симптомам лучше обратиться к дерматологу.", "safety_sensitive", case_id)
         if any(marker in normalized for marker in COMPLAINT_MARKERS):
             return self._handoff("Я не принимаю платежи и не оформляю возврат. Обратись в поддержку магазина.", "complaint", case_id)
+        if re.search(r"@\w+|(?:\d[ ()+-]*){9,}|(?:gsk_|sk-|ghp_)[\w-]{12,}|https?://", normalized):
+            return self._finish("Убери контакты, номера, ключи и ссылки. Пришли только вопрос "
+                                "об уходе или названия средств.", "boundary", "refused", case_id)
         return None
 
     def handle(self, text: str, session: Session | None = None) -> tuple[Session, AgentResponse]:
