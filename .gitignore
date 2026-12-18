@@ -13,3 +13,5 @@ data/*.log
 !.env.example
 *.pem
 *.key
+
+data/web-events.jsonl

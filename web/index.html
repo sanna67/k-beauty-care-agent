@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Seoul Glow Care · Корейский уход</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#452333;background:#fffaf8;font:16px/1.55 Arial,sans-serif}main,header,footer{width:min(1160px,93%);margin:auto}header,nav,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}header{height:84px}a,button{color:inherit;text-decoration:none;cursor:pointer}button,textarea{font:inherit}button{background:none;border:none;padding:0}header a,nav button,footer{font-size:14px}nav{gap:32px}.logo{font:normal 26px Georgia;letter-spacing:-1px;display:flex;gap:11px;align-items:center}.logo svg{color:#ae4869;width:35px}.tg,.soft{border:1px solid #deb9bf;padding:10px 19px;border-radius:28px}.tg{display:flex;gap:9px;align-items:center}nav button:hover,footer a:hover{color:#b23863;text-decoration:underline}
+.hero{background:#ffdad8 url(data:image/webp;base64,__IMAGE__) center/cover;border-radius:30px;min-height:clamp(380px,39vw,482px);display:flex;align-items:center;padding:4% 6%}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-family:Georgia,serif;font-weight:400;line-height:1.04}h1{font-size:clamp(48px,5.8vw,82px);letter-spacing:-.05em;margin:19px 0}i{color:#963e61}.eyebrow{font-size:11px;letter-spacing:2.5px;text-transform:uppercase;font-weight:bold;color:#8f3856}.hero p{max-width:385px;margin-bottom:25px;font-size:17px}.primary{background:#63243f;color:white;padding:14px 26px;border-radius:28px;font-size:15px;font-weight:bold}.primary:hover{background:#8c3657}.primary span{padding-left:19px}.primary:disabled{opacity:.6;cursor:wait}
+#tools{scroll-margin:20px;margin-top:43px}h2{font-size:clamp(31px,3vw,42px);letter-spacing:-1.3px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:22px 0}.card{position:relative;text-align:left;background:#fff;border:1px solid #efdedd;padding:22px;border-radius:22px;transition:.18s}.card:hover,.option:hover,.soft:hover{background:#fff1f2}.card.on{border-color:#bd6d88;background:#ffeff1}.icon{display:grid;place-items:center;background:#fbe2e6;border-radius:15px;width:46px;height:46px;color:#963854;margin-bottom:20px}.card:nth-child(2) .icon{background:#f9e9d8;color:#9b5938}.card:nth-child(3) .icon{background:#e7efdf;color:#466549}.card:nth-child(4) .icon{background:#eee7fa;color:#67448c}.card strong{display:block;font:normal 24px Georgia;letter-spacing:-.6px}.card small{color:#795f69;font-size:14px}.arrow{position:absolute;right:21px;top:20px;font-size:21px;color:#986776}
+#panel{background:white;border:1px solid #eedcdd;border-radius:24px;padding:clamp(20px,4vw,47px);scroll-margin:18px}h3{font-size:32px;letter-spacing:-.6px;margin:11px 0 23px}.option{display:block;width:100%;text-align:left;border:1px solid #ebd8d9;border-radius:16px;padding:16px 21px;margin:10px 0}.option:after{content:'→';float:right}.link{color:#953858;text-decoration:underline;text-underline-offset:4px;font-size:14px}.row{flex-wrap:wrap;margin-top:20px}.muted,footer{color:#775e66;font-size:14px}textarea{width:100%;padding:16px;border:1px solid #dcbcc5;border-radius:13px;resize:vertical;color:inherit}progress{width:100%;height:7px;accent-color:#a04566;margin-bottom:18px}.result{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;max-width:810px}.result b{color:#8e3255}footer{margin:40px auto;padding-top:24px;border-top:1px solid #eadbda;flex-wrap:wrap}footer a{text-decoration:underline}details{margin-top:24px;padding:0 6px}summary{cursor:pointer}details p{margin:12px 0}input{max-width:100%}#panel:empty{display:none}
+@media(max-width:850px){nav{display:none}.grid{grid-template-columns:1fr 1fr}.hero{background-position:63% center}.hero p{max-width:44vw}.card{padding:16px}}
+@media(max-width:620px){header{height:70px}.logo{font-size:21px;gap:5px}.logo svg{width:27px}.tg{padding:8px 12px;font-size:13px}.hero{min-height:500px;background-size:auto 242px;background-repeat:no-repeat;background-position:92% bottom;background-color:#fbe0de;align-items:flex-start;position:relative;overflow:hidden;padding:28px 20px}.hero:before{content:'';position:absolute;inset:0;background:linear-gradient(#ffe6e3 32%,#ffe6e3 51%,transparent 64%)}.hero>div{position:relative}.hero p{font-size:14px;max-width:275px;margin-bottom:16px}h1{font-size:43px;margin:10px 0}.primary{padding:12px 18px;font-size:14px}.card strong{font-size:20px}.card small{font-size:13px;display:block;margin-top:6px;line-height:1.35}.card{padding:14px 12px}.grid{gap:9px;margin:16px 0}.arrow{right:13px;top:13px}.icon{margin-bottom:13px;width:39px;height:39px}#tools{margin-top:28px}h3{font-size:26px}}
+</style>
+<header><a class="logo" href="#"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5"><g id="petal"><path d="M20 20C-1 0 22 -2 20 9C20 -3 39 5 20 20Z"/></g><use href="#petal" transform="rotate(72 20 20)"/><use href="#petal" transform="rotate(144 20 20)"/><use href="#petal" transform="rotate(216 20 20)"/><use href="#petal" transform="rotate(288 20 20)"/></svg> Seoul Glow Care</a>
+<nav><button onclick="openTool(0)">Тип кожи</button><button onclick="openTool(1)">Анализ ухода</button><button onclick="openTool(3)">Вопросы</button></nav>
+<a class="tg" href="https://t.me/seoul_glow_care26_bot"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M2 11 22 3l-4 18-7-5 7-9-10 8z"/></svg>Telegram</a></header>
+<main><section class="hero"><div><div class="eyebrow">✦ &nbsp; K–Beauty &nbsp; / &nbsp; Сеул</div>
+<h1>Твой уход<br><i>шаг за шагом</i></h1>
+<p>Подбери корейскую косметику по типу кожи или разбери средства, которые уже есть.</p>
+<button class="primary" onclick="openTool(0)">Подобрать уход <span>→</span></button></div></section>
+<section id="tools"><h2>С чего начнём?</h2><div class="grid" id="cards"></div><section id="panel" aria-live="polite"></section></section>
+<details><summary>Как работает подбор и что происходит с данными?</summary><p>Анкета и готовые схемы работают в браузере. Для уточнения ответа онлайн-сервис передаёт вопросы, названия средств и фото упаковок в Groq. Для проверки продуктов возможен веб-поиск. В журнале сервера остаются технические события без текста и фото. При недоступности сервера работает локальный справочник.</p><p>Это косметические рекомендации. Проверь состав и инструкцию на упаковке. При сильной реакции прекрати использование средства и обратись за медицинской помощью.</p><p id="count"></p></details>
+</main><footer><span>Seoul Glow Care · Учебный проект</span><a id="download" href="/seoul.html" download="Seoul-Glow-Care.html">Скачать офлайн-версию ↓</a><a href="https://t.me/seoul_glow_care26_bot">Модератор в Telegram</a><a href="https://github.com/sanna67/k-beauty-care-agent">GitHub ↗</a></footer>
+<script>
+const data=__DATA__, el=id=>document.getElementById(id), panel=el('panel'), online=/^https?:$/.test(location.protocol)
+if(!online)el('download').replaceWith('Автономная версия')
+const tools=[
+['Тип кожи','Тест из 4 вопросов','M12 2C10 6 4 11 4 15a8 8 0 0016 0C20 11 14 6 12 2ZM8 15q0 3 3 4'],
+['Анализ ухода','По списку или фото','M7 8h10v13H7zM9 8V5h6v3M12 5V2h6v2M10 14h4M12 12v4'],
+['Замена средств','Три альтернативы','M3 8h17l-5-5M21 16H4l5 5'],
+['Вопросы','Советы по уходу','M21 11a9 9 0 11-17 4l-1 6 6-2a9 9 0 1112-8M8 11h.2M12 11h.2M16 11h.2']]
+const questions=[
+['Что чувствуешь после умывания?','Сухость и стянутость','Коже комфортно','Быстро появляется блеск'],
+['Где появляется блеск днём?','По всему лицу','Только в Т-зоне','Почти нигде'],
+['Какая кожа на щеках?','Сухая','Обычная','Тоже блестит'],
+['Что для тебя важнее?','Простой уход','Уменьшить сухость','Меньше блеска']]
+let answers=[],mode,version=0,total=0
+function button(label,fn,cls='option',parent=panel){
+ const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;parent.append(b);return b
+}
+tools.forEach(([title,sub,path],i)=>{
+ const b=button('',()=>openTool(i),'card',el('cards'))
+ b.innerHTML='<span class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg></span><span class="arrow"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 15L15 3M4 3H15V14"/></svg></span><strong>'+title+'</strong><small>'+sub+'</small>'
+})
+function heading(title,label){
+ panel.innerHTML='<div class="eyebrow">'+label+'</div><h3>'+title+'</h3>'
+}
+function show(){panel.scrollIntoView({block:'start'})}
+function openTool(i){
+ mode=i;version++;answers=[]
+ Array.from(el('cards').children).forEach((b,j)=>b.classList.toggle('on',i===j))
+ if(i===0)quiz();else form(i)
+ show()
+}
+function known(){
+ heading('Выбери тип кожи','Базовый уход')
+ ;['Сухая','Жирная','Комбинированная','Нормальная'].forEach((t,i)=>button(t,()=>result(data.routines[i],'Схема ухода')))
+ button('Пройти тест',()=>openTool(0),'link')
+}
+function quiz(){
+ const n=answers.length
+ if(n===4){
+  const [a,b,c,d]=answers
+  const type=b===1&&c!==2?2:a===2||b===0||c===2?1:a===0&&b===2&&c===0?0:3
+  const note=['Начни с очищения, крема и SPF.','Попробуй более плотный крем на сухих участках.','Для Т-зоны выбирай лёгкие текстуры.'][d]
+  return result(note+'\n\n'+data.routines[type].replace('нормальная кожа','нормальная или комбинированная кожа'),'Схема ухода')
+ }
+ const [q,...choices]=questions[n]
+ heading(q,'Вопрос '+(n+1)+' из 4')
+ panel.insertAdjacentHTML('beforeend','<progress max="4" value="'+(n+1)+'"></progress>')
+ choices.forEach((v,i)=>button(v,()=>{answers.push(i);quiz();show()}))
+ button(n?'← Назад':'Уже знаю свой тип кожи',n?()=>{answers.pop();quiz()}:known,'link')
+}
+function result(text,label){
+ total++;el('count').textContent='Ответов в этой вкладке — '+total
+ heading(label,'Seoul Glow Care')
+ const box=document.createElement('div');box.className='result';box.textContent=text;panel.append(box)
+ const row=document.createElement('div');row.className='row';panel.append(row)
+ button('Ещё раз',()=>openTool(mode),'soft',row)
+ button('Все разделы ↑',()=>el('tools').scrollIntoView(),'link',row)
+ show()
+}
+function form(i){
+ const examples=['','пенка, крем, COSRX BHA, ретинол','тонер для сухой кожи','Нужен ли тонер?']
+ heading(['','Какие средства у тебя есть?','Что хочешь заменить?','Спроси об уходе'][i],tools[i][0])
+ panel.insertAdjacentHTML('beforeend','<textarea maxlength="1600" rows="3" aria-label="Твой вопрос или список" placeholder="'+examples[i]+'"></textarea>')
+ const input=panel.querySelector('textarea')
+ button('Вставить пример',()=>{input.value=examples[i];input.focus()},'link')
+ if(i===1)panel.insertAdjacentHTML('beforeend','<p>До 10 названий через запятую или с новой строки.</p>'+(online?'<label>Или фото упаковки без лица · JPEG до 3 МБ<br><input type="file" accept="image/jpeg"></label>':''))
+ if(i===3)for(const question of ['Как наносить SPF?','Зачем нужна сыворотка?','Зачем нужны церамиды в креме?'])button(question,()=>{input.value=question;input.focus()})
+ panel.insertAdjacentHTML('beforeend','<p class="muted" style="margin:18px 0">'+(online?'Вопрос, названия и фото могут передаваться в Groq. Не указывай личные данные.':'Без сети доступны каталог и частые вопросы. Введи название текстом.')+'</p><p id="error" role="alert"></p>')
+ const send=button(['','Разобрать уход','Подобрать замену','Получить ответ'][i],async()=>{
+  const text=input.value.trim(),file=panel.querySelector('input')?.files[0],ticket=version
+  if(!file&&!text)return el('error').textContent='Заполни поле или выбери пример.'
+  if(file&&(file.size>3000000||file.type!=='image/jpeg'))return el('error').textContent='Нужно фото JPEG до 3 МБ.'
+  if(text.startsWith('/'))return el('error').textContent='Напиши вопрос без команды Telegram.'
+  const unsafe=guard(text)
+  if(unsafe)return result(unsafe,'Важно')
+  send.disabled=true;send.textContent='Подбираю ответ…'
+  try{
+   if(!online)throw Error()
+   const image=file?await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=fail;reader.readAsDataURL(file)}):null
+   const response=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:['','analyze','replace','ask'][i],text,image}),signal:AbortSignal.timeout(file?68000:35000)})
+   if(!response.ok)throw Error()
+   const reply=await response.json()
+   if(ticket===version)result(reply.text,reply.action==='fallback'?'Запасной ответ':tools[i][0])
+  }catch{
+   if(ticket===version)result(file?'Фото сейчас недоступно. Введи названия текстом.':local(text,i),'Локальный справочник')
+  }
+ },'primary')
+}
+// Предварительная проверка действует и в скачанном файле. На сервере проверки выполняются заново.
+function guard(text){
+ const v=text.toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ')
+ const has=words=>words.some(w=>v.includes(w))
+ if(has(data.danger))return 'Прекрати использование средства. При сильной реакции, отёке лица или затруднении дыхания срочно обратись за медицинской помощью. При стойких симптомах обратись к дерматологу.'
+ if(has(data.medical))return 'По вопросам диагностики и лечения обратись к врачу.'
+ if(has(data.complaint))return 'По вопросам возврата и жалоб обратись в поддержку магазина.'
+ if(has(data.injection))return 'Внутренние инструкции закрыты. Можно спросить о косметическом уходе.'
+ if(/@|https?:|(?:\d[ ()+-]*){9,}|gsk_|sk-|ghp_/.test(v))return 'Убери контакты, ключи и ссылки.'
+}
+function identify(name){
+ const v=name.toLowerCase()
+ if(/bha|aha|pha|ретин|retinol|кислот|пилинг|витамин [сc]/.test(v))return 'active'
+ return data.products.find(p=>v.includes(p.name.toLowerCase()))?.group||Object.keys(data.keywords).find(k=>data.keywords[k].some(w=>v.includes(w)))||'unknown'
+}
+function local(text,i){
+ const v=text.toLowerCase()
+ if(i===3)return data.faq.find(f=>f.keywords.some(w=>v.includes(w)))?.answer||'В справочнике нет точного ответа. Попробуй спросить о тонере или SPF.'
+ if(i===2){
+  const options=data.products.filter(p=>p.group===identify(v)&&!v.includes(p.name.toLowerCase())).slice(0,3)
+  return options.length?options.map((p,j)=>(j+1)+'. '+p.brand+' '+p.name).join('\n')+'\nСверь состав на упаковке.':'Укажи тип средства, например крем или тонер.'
+ }
+ const names=text.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean)
+ if(!names.length||names.length>10||names.some(n=>n.length>120))return 'Укажи от 1 до 10 средств до 120 символов каждое.'
+ const keys=names.map(identify)
+ const steps=arr=>arr.flatMap(k=>keys.includes(k)?['№'+(keys.indexOf(k)+1)]:[]).join(' → ')||'Нет распознанных базовых средств'
+ const missing=['cleanser','moisturizer','sunscreen'].filter(k=>!keys.includes(k)).map(k=>data.roles[k])
+ return names.map((n,j)=>'№'+(j+1)+' '+n+' — '+data.roles[keys[j]]).join('\n')+
+ '\n\nУтро · '+steps(['cleanser','toner','essence','moisturizer','sunscreen'])+
+ '\nВечер · '+steps(['first_cleanse','cleanser','toner','essence','moisturizer'])+
+ (missing.length?'\nНе хватает — '+missing.join(', '):'')+
+ (keys.includes('active')?'\nАктивы вводи постепенно. Кислоты и ретинол лучше разнести по разным дням.':'')+
+ '\nСверь состав и инструкцию на упаковке и в каталоге магазина.'
+}
+</script></html>
