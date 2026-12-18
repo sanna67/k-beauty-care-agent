@@ -447,18 +447,22 @@ class SkincareAgent:
         if blocked:
             return Session(), blocked
         normalized = message.casefold()
-        if normalized in {"/start", "/help"}:
+        if normalized in {"/start", "/help", "/menu", "🏠 меню"}:
             state.stage = None
             state.answers = {}
             state.flow = None
             state.last_recommendation = None
             state.awaiting_text = False
-            reply = "Привет! Помогу определить тип кожи или подобрать базовый уход по известному типу. Выбери действие кнопкой в меню внизу."
+            reply = "🏠 Главное меню\n/skin — анкета из четырёх вопросов\n/routine — уход по типу кожи\n/analyze — разбор твоих средств\n/replace — три замены\n/moderator — помощь человека\n\nМожно задать вопрос об уходе своими словами. Не указывай личные данные."
+            if self.researcher and self.researcher.enabled:
+                reply += "\nВопросы вне FAQ и названия средств могут передаваться в Groq."
             return state, self._finish(reply, "knowledge_question", "answered", case_id)
         if normalized == "/report":
             report = self.journal.report()
             lines = [f"Всего событий: {report['total']}", "По категориям:"]
             lines.extend(f"• {key}: {value}" for key, value in report["by_category"].items())
+            lines.append("По действиям:")
+            lines.extend(f"• {key}: {value}" for key, value in report["by_action"].items())
             lines.append("Целостность журнала: " + ("OK" if report["integrity"]["ok"] else "НАРУШЕНА"))
             self.journal.append(case_id, "report", "reported")
             return state, AgentResponse("\n".join(lines), "report", "reported", case_id)
@@ -482,9 +486,12 @@ class SkincareAgent:
             return state, self._finish(hint, "analysis", "asked_question", case_id)
         if state.flow == "analysis" and not normalized.startswith("/") and normalized not in knowledge.MENU_LABELS:
             return state, self._analyze(message, state, case_id)
+        if normalized in knowledge.MENU_LABELS or normalized in {"/routine", "/skin", "/replace", "/moderator",
+                                                                   "🔄 заменить средство", "✨ добавить под задачу"}:
+            state = Session(answers={k: v for k, v in state.answers.items() if k == "declared_skin_type"})
         if "узнать тип кожи" in normalized or "узнать свой тип кожи" in normalized or "определить тип кожи" in normalized or normalized == "/skin":
             return self.start_routine(state)
-        if normalized in {"💧 сухая кожа", "🌿 жирная кожа", "✨ комбинированная кожа"}:
+        if normalized in {"💧 сухая кожа", "🌿 жирная кожа", "✨ комбинированная кожа", "🌸 нормальная кожа"}:
             skin_type = self._read_skin_type(normalized)
             return self.start_known_type(skin_type, state)
         if any(phrase in normalized for phrase in ("подобрать уход", "подбери уход", "хочу уход", "составь уход")) or normalized in {"/routine", "составить уход"}:
@@ -492,8 +499,8 @@ class SkincareAgent:
             return state, self._finish(
                 "🧴 Подберём базовый уход!\n\n"
                 "Нажми кнопку с твоим типом кожи ниже: «💧 Сухая кожа», «🌿 Жирная кожа» "
-                "или «✨ Комбинированная кожа».\n\n"
-                "Не знаешь свой тип? Нажми «🔎 Узнать свой тип кожи» — задам несколько простых вопросов.",
+                "«✨ Комбинированная кожа» или «🌸 Нормальная кожа».\n\n"
+                "Не знаешь свой тип? Нажми «🔎 Определить тип кожи» — задам несколько простых вопросов.",
                 "recommendation", "asked_question", case_id,
             )
         if "заменить средство" in normalized or normalized in {"/replace", "замена средства"}:
@@ -507,7 +514,7 @@ class SkincareAgent:
             )
         if "позвать модератора" in normalized or normalized in {"/moderator", "модератор"}:
             if not config.HANDOFF_CHAT_ID:
-                return state, self._finish("Модератор пока не подключён. В личном чате отправь /myid, затем укажи полученный номер в HANDOFF_CHAT_ID в файле .env и перезапусти бота.", "unclear", "answered", case_id)
+                return state, self._finish("Модератор пока не подключён. Вернуться к выбору можно через /menu.", "unclear", "answered", case_id)
             state.flow = "moderator_message"
             return state, self._finish("Напиши, что передать модератору. Следующее сообщение отправится ему вместе с номером обращения. Не указывай имя, телефон и другие контакты.", "moderation", "asked_question", case_id)
         if any(phrase in normalized for phrase in ("можно это заменить", "можно вот это заменить", "хочу заменить", "замени средство", "замени крем", "замени тонер", "замени spf", "заменить умывание")):
